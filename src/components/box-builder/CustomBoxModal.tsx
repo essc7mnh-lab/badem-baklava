@@ -363,7 +363,7 @@ export const CustomBoxModal: React.FC = () => {
     });
 
     const summaryText = structuredItems.map((it) => `${it.quantity}× ${it.productName}`).join(" + ");
-    const boxImage = availableProducts[0]?.image_url || availableProducts[0]?.image || "/hero-baklava.png";
+    const boxImage = availableProducts[0]?.image_url || availableProducts[0]?.image || "/placeholder-baklava.svg";
 
     const customBoxPayload = {
       id: `box-${selectedTier.id}-${Date.now()}`,
@@ -713,7 +713,7 @@ export const CustomBoxModal: React.FC = () => {
                       const count = boxSelections[String(prod.id)] || 0;
                       const name = getProductName(prod);
                       const price = getProductPrice(prod);
-                      const img = prod.image_url || prod.image || "/hero-baklava.png";
+                      const img = prod.image_url || prod.image || "/placeholder-baklava.svg";
 
                       return (
                         <div

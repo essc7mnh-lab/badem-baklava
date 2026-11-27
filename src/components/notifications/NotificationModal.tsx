@@ -20,7 +20,6 @@ import {
 import { useUser } from "@/context/UserContext";
 import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
-import { supabase } from "@/lib/supabase/supabase";
 import { royalSound } from "@/lib/sound";
 
 interface BroadcastCoupon {
@@ -54,33 +53,25 @@ export const NotificationModal: React.FC = () => {
   const [broadcastCoupons, setBroadcastCoupons] = useState<BroadcastCoupon[]>([]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // جلب الكوبونات المذاعة فور فتح النافذة
+  // جلب الكوبونات المذاعة عبر السيرفر فور فتح النافذة
   useEffect(() => {
     if (!isNotificationsOpen) return;
 
     let isMounted = true;
     const fetchBroadcastCoupons = async () => {
       try {
-        const { data, error } = await supabase
-          .from("coupons")
-          .select("*")
-          .eq("is_active", true)
-          .eq("is_broadcast", true)
-          .order("created_at", { ascending: false });
-
-        if (!error && data && isMounted) {
-          const valid = (data as BroadcastCoupon[]).filter((c) => {
-            if (!c.expires_at) return true;
-            return new Date(c.expires_at) >= new Date();
-          });
-          setBroadcastCoupons(valid);
+        const res = await fetch("/api/coupons/broadcast", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (isMounted && Array.isArray(data.coupons)) {
+          setBroadcastCoupons(data.coupons as BroadcastCoupon[]);
         }
       } catch (err) {
         console.warn("Failed to load broadcast coupons:", err);
       }
     };
 
-    fetchBroadcastCoupons();
+    void fetchBroadcastCoupons();
 
     return () => {
       isMounted = false;

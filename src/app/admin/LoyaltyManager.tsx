@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { Plus, Trash2, Edit3, Coins, Sparkles, Medal, Loader2, Check } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 import { translateToGourmetEnglish } from "@/lib/gourmetTranslator";
 
 export interface LoyaltyRewardItem {
@@ -38,12 +37,13 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
   const handleSavePointsRate = async () => {
     setIsSubmitting(true);
     try {
-      const { error } = await supabase.from("store_settings").upsert({
-        id: "loyalty",
-        points_per_sar: Number(pointsPerSar),
-        updated_at: new Date().toISOString(),
+      const res = await fetch("/api/admin/loyalty", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points_per_sar: Number(pointsPerSar) }),
       });
-      if (error) throw error;
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
       alert("تم تحديث معدل احتساب النقاط بنجاح! 🪙");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
@@ -69,12 +69,22 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
       };
 
       if (editingRewardId) {
-        const { error } = await supabase.from("loyalty_rewards").update(payload).eq("id", editingRewardId);
-        if (error) throw error;
+        const res = await fetch("/api/admin/loyalty", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editingRewardId, payload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
         alert("تم تحديث المكافأة بنجاح! ✏️");
       } else {
-        const { error } = await supabase.from("loyalty_rewards").insert([payload]);
-        if (error) throw error;
+        const res = await fetch("/api/admin/loyalty", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
         alert("تمت إضافة المكافأة بنجاح! 👑");
       }
 
@@ -92,8 +102,11 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
   const handleDeleteReward = async (id: string) => {
     if (confirm("هل أنت متأكد من حذف هذه المكافأة نهائياً؟")) {
       try {
-        const { error } = await supabase.from("loyalty_rewards").delete().eq("id", id);
-        if (error) throw error;
+        const res = await fetch(`/api/admin/loyalty?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";

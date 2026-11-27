@@ -1,48 +1,102 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-const supabaseKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-const supabase = createClient(supabaseUrl, supabaseKey);
-
-// رمز أمان خاص بسيرفرك يمكنك تغييره لأي نص سري
-const ADMIN_SECRET_SESSION = "badem_authenticated_admin_session_2026";
+import { getSupabaseAdmin } from "@/lib/supabase/server";
+import {
+  ADMIN_SESSION_COOKIE,
+  ADMIN_SESSION_MAX_AGE,
+  signAdminToken,
+} from "@/lib/adminAuth";
+import { verifyScryptPassword } from "@/lib/adminPassword";
+import { checkRateLimit, RATE_LIMITS, rateLimitExceededResponse } from "@/lib/rateLimit";
 
 export async function POST(req: NextRequest) {
   try {
-    const { username, password } = await req.json();
-
-    if (!username?.trim() || !password?.trim()) {
-      return NextResponse.json({ error: "يرجى إدخال اسم المستخدم وكلمة المرور." }, { status: 400 });
+    const rl = await checkRateLimit(req, RATE_LIMITS.adminLogin);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(
+        rl.retryAfterSeconds,
+        "تم تجاوز عدد محاولات تسجيل الدخول المسموحة. يرجى الانتظار ثم المحاولة مجدداً."
+      );
     }
 
-    // الفحص عبر السيرفر بمفتاح محمي
-    const { data: adminData, error } = await supabase
+    const body = (await req.json()) as { username?: string; password?: string };
+    const cleanUser = body.username?.trim() || "";
+    const cleanPass = body.password?.trim() || "";
+
+    if (!cleanUser || !cleanPass) {
+      return NextResponse.json(
+        { error: "يرجى إدخال اسم المستخدم وكلمة المرور." },
+        { status: 400 }
+      );
+    }
+
+    const envPasswordHash = process.env.ADMIN_PASSWORD_HASH?.trim();
+    const envAdminUsername = process.env.ADMIN_USERNAME?.trim();
+    const supabase = getSupabaseAdmin();
+
+    // 1. جلب بيانات المدير (مع password_hash إن وُجد في قاعدة البيانات)
+    let dbAdmin: { username?: string; password_hash?: string | null } | null = null;
+    const { data: adminWithHash, error: hashErr } = await supabase
       .from("admins")
-      .select("*")
-      .eq("username", username.trim())
+      .select("username, password_hash")
+      .ilike("username", cleanUser)
       .maybeSingle();
 
-    if (error || !adminData || adminData.pin_code !== password.trim()) {
-      return NextResponse.json({ error: "اسم المستخدم أو كلمة المرور غير صحيحة." }, { status: 401 });
+    if (hashErr && hashErr.code === "42703") {
+      // توافق مؤقت قبل تشغيل الهجرة 04_admin_password_hash.sql
+      const { data: adminBasic } = await supabase
+        .from("admins")
+        .select("username")
+        .ilike("username", cleanUser)
+        .maybeSingle();
+      dbAdmin = adminBasic ? { username: adminBasic.username, password_hash: null } : null;
+    } else if (!hashErr && adminWithHash) {
+      dbAdmin = adminWithHash;
     }
 
-    // إنشاء كوكي مشفر ومحمي HTTP-Only (مستحيل تزويره من المتصفح)
+    const isUsernameValid = envAdminUsername
+      ? cleanUser.toLowerCase() === envAdminUsername.toLowerCase()
+      : Boolean(dbAdmin?.username);
+
+    // 2. الأولوية لـ admins.password_hash في قاعدة البيانات، وإذا كان فارغاً يُرجع إلى ADMIN_PASSWORD_HASH
+    const activeHash = dbAdmin?.password_hash?.trim() || envPasswordHash;
+
+    if (!activeHash) {
+      console.error("Neither admins.password_hash nor ADMIN_PASSWORD_HASH is configured.");
+      return NextResponse.json(
+        { error: "إعدادات أمان لوحة التحكم غير مكتملة على السيرفر." },
+        { status: 500 }
+      );
+    }
+
+    // 3. التحقق الآمن عبر scrypt + timingSafeEqual
+    const isPasswordValid = verifyScryptPassword(cleanPass, activeHash);
+
+    if (!isUsernameValid || !isPasswordValid) {
+      return NextResponse.json(
+        { error: "اسم المستخدم أو كلمة المرور غير صحيحة." },
+        { status: 401 }
+      );
+    }
+
+    // 4. توليد توكن جلسة موقّع بـ HMAC-SHA256 وتخزينه في كوكي HttpOnly
+    const canonicalUsername = dbAdmin?.username || cleanUser;
+    const signedToken = await signAdminToken(canonicalUsername);
     const cookieStore = await cookies();
-    cookieStore.set("badem_admin_session", ADMIN_SECRET_SESSION, {
+    cookieStore.set(ADMIN_SESSION_COOKIE, signedToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 24 * 7, // يبقى مسجلاً لمدة 7 أيام
+      maxAge: ADMIN_SESSION_MAX_AGE,
     });
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "خطأ غير متوقع";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error("Admin login error:", err);
+    return NextResponse.json(
+      { error: "حدث خطأ غير متوقع أثناء تسجيل الدخول." },
+      { status: 500 }
+    );
   }
 }

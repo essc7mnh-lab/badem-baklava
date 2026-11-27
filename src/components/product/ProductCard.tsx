@@ -52,7 +52,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenDetail 
     : product.titleEn || product.title_en || "Signature Item";
   const currencySymbol = isAr ? "ر.س " : "SAR ";
   const favorited = isFavorite(product.id);
-  const productImage = product.image || product.image_url || "/hero-baklava.png";
+  const productImage = product.image || product.image_url || "/placeholder-baklava.svg";
 
   // التحقق مما إذا كان الصنف يعتمد نظام الأوزان
   const hasWeights = product.has_weights !== false && product.hasWeights !== false;
@@ -198,7 +198,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenDetail 
           fill
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 25vw, 300px"
           quality={80}
-          loading="eager"
+          loading="lazy"
           onLoad={() => setImageLoaded(true)}
           className={`object-cover rounded-2xl group-hover:scale-105 transition-all duration-500 ${
             imageLoaded ? "opacity-100 scale-100" : "opacity-0 scale-95"

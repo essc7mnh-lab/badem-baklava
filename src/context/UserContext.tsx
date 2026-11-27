@@ -10,7 +10,6 @@ import React, {
   useRef,
   ReactNode,
 } from "react";
-import { supabase } from "@/lib/supabase/supabase";
 import { CartItem } from "@/types";
 
 export interface SavedAddress {
@@ -54,10 +53,9 @@ export interface AppNotification {
   orderId?: string;
 }
 
-// واجهة صريحة لتحديثات الطلبات اللحظية من Supabase
-interface OrderPayloadRow {
+// واجهة صريحة لتحديثات الطلبات الآمنة من السيرفر
+interface TrackedOrderRow {
   id: string;
-  customer_phone: string;
   status: string;
   subtotal?: string | number;
   total_amount?: string | number;
@@ -248,7 +246,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     [playNotificationSound]
   );
 
-  // مزامنة رصيد النقاط مع قاعدة البيانات
+  // مزامنة رصيد النقاط الحقيقي من السيرفر (بدون الاعتماد على localStorage)
   const syncPointsWithDatabase = useCallback(async () => {
     const cleanPhone = userPhone.trim();
     if (!cleanPhone) {
@@ -257,37 +255,23 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     try {
-      const [{ data: settings }, { data: completedOrders }] = await Promise.all([
-        supabase
-          .from("store_settings")
-          .select("points_per_sar")
-          .eq("id", "loyalty")
-          .maybeSingle(),
-        supabase
-          .from("orders")
-          .select("subtotal, total_amount, delivery_fee, status")
-          .eq("customer_phone", cleanPhone)
-          .eq("status", "completed"),
-      ]);
-
-      const rate = Number(settings?.points_per_sar) || 1;
-
-      if (completedOrders) {
-        const totalEarned = completedOrders.reduce((sum, ord) => {
-          const productAmount = parseFloat(String(ord.subtotal || ord.total_amount || "0"));
-          return sum + Math.floor(productAmount * rate);
-        }, 0);
-
-        const redeemed = Number(localStorage.getItem(`badem_redeemed_${cleanPhone}`) || "0");
-        const available = Math.max(0, totalEarned - redeemed);
-        setPoints(available);
-      }
+      const res = await fetch(`/api/rewards?phone=${encodeURIComponent(cleanPhone)}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setPoints(Math.max(0, Number(data.points) || 0));
     } catch (err) {
       console.error("Points sync error:", err);
     }
   }, [userPhone]);
 
-  // ⚡ الاشتراك اللحظي في تحديثات الطلبات وتحديث الحالة الفورية في الذاكرة
+  const ordersRef = useRef<PastOrder[]>([]);
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
+
+  // 🛡️ تتبع آمن لحالة طلبات العميل عبر API السيرفر فقط (بدلاً من Realtime المفتوح على كامل الجدول)
   useEffect(() => {
     const cleanPhone = userPhone.trim();
     if (!cleanPhone) return;
@@ -296,66 +280,87 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       void syncPointsWithDatabase();
     }, 0);
 
-    const channel = supabase
-      .channel(`realtime-orders-${cleanPhone}`)
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "orders" },
-        async (payload: { new: OrderPayloadRow }) => {
-          const updated = payload.new;
-          if (updated && updated.customer_phone === cleanPhone) {
-            
-            // 🌟 1. تحديث حالة الطلب فوراً داخل مصفوفة orders في الذاكرة ليتغير لون الكرت فوراً!
-            setOrders((prevOrders) =>
-              prevOrders.map((ord) =>
-                ord.id === updated.id ? { ...ord, status: updated.status } : ord
-              )
-            );
+    const checkOrderStatuses = async () => {
+      const currentOrders = ordersRef.current;
+      const activeIds = currentOrders.map((o) => o.id).filter(Boolean).slice(0, 30);
+      if (activeIds.length === 0) return;
 
-            // 🌟 2. دعم حالات لوحة التحكم بالكامل وإرسال الإشعار المناسب
-            const st = updated.status;
+      try {
+        const res = await fetch("/api/orders/track", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: cleanPhone, orderIds: activeIds }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const trackedList: TrackedOrderRow[] = Array.isArray(data.orders) ? data.orders : [];
+        if (trackedList.length === 0) return;
 
-            if (st === "baking" || st === "in_oven" || st === "في الفرن") {
-              pushNotification(
-                "🔥 جاري خَبز وتجهيز طلبك",
-                `طلبك رقم #${updated.id} تم تسليمه للشيف وهو الآن في الفرن والتجهيز الطازج.`,
-                "order",
-                updated.id
-              );
-            } else if (st === "delivering" || st === "with_driver" || st === "مع المندوب") {
-              pushNotification(
-                "🚚 طلبك خرج مع المندوب",
-                `المندوب استلم طلبك #${updated.id} وهو في طريقه الآن إلى موقعكم المسجل.`,
-                "order",
-                updated.id
-              );
-            } else if (st === "completed" || st === "مكتمل") {
-              const { data: settings } = await supabase
-                .from("store_settings")
-                .select("points_per_sar")
-                .eq("id", "loyalty")
-                .maybeSingle();
+        const statusMap = new Map(trackedList.map((t) => [t.id, t]));
+        const changedOrders: Array<{ id: string; newStatus: string }> = [];
 
-              const rate = Number(settings?.points_per_sar) || 1;
-              const productAmount = parseFloat(String(updated.subtotal || updated.total_amount || "0"));
-              const earnedPts = Math.floor(productAmount * rate);
-
-              pushNotification(
-                "✅ تم تسليم الطلب وإضافة النقاط!",
-                `تم تسليم طلبك بنجاح، وتمت إضافة ${earnedPts} نقطة مكافأة إلى رصيدك 🎉`,
-                "points",
-                updated.id
-              );
-              void syncPointsWithDatabase();
+        setOrders((prevOrders) =>
+          prevOrders.map((ord) => {
+            const remote = statusMap.get(ord.id);
+            if (remote && remote.status && remote.status !== ord.status) {
+              changedOrders.push({ id: ord.id, newStatus: remote.status });
+              return { ...ord, status: remote.status };
             }
+            return ord;
+          })
+        );
+
+        let shouldRefreshPoints = false;
+        for (const change of changedOrders) {
+          const st = change.newStatus;
+          if (st === "baking" || st === "in_oven" || st === "في الفرن") {
+            pushNotification(
+              "🔥 جاري خَبز وتجهيز طلبك",
+              `طلبك رقم #${change.id} تم تسليمه للشيف وهو الآن في الفرن والتجهيز الطازج.`,
+              "order",
+              change.id
+            );
+          } else if (st === "delivering" || st === "with_driver" || st === "مع المندوب") {
+            pushNotification(
+              "🚚 طلبك خرج مع المندوب",
+              `المندوب استلم طلبك #${change.id} وهو في طريقه الآن إلى موقعكم المسجل.`,
+              "order",
+              change.id
+            );
+          } else if (st === "completed" || st === "مكتمل") {
+            shouldRefreshPoints = true;
+            pushNotification(
+              "✅ تم تسليم الطلب وإضافة النقاط!",
+              `تم تسليم طلبك رقم #${change.id} بنجاح، وتم تحديث رصيد نقاط المكافآت في حسابك 🎉`,
+              "points",
+              change.id
+            );
           }
         }
-      )
-      .subscribe();
+
+        if (shouldRefreshPoints) {
+          void syncPointsWithDatabase();
+        }
+      } catch {
+        // تجاوز صامت عند انقطاع الشبكة المؤقت
+      }
+    };
+
+    const initialTrackTimer = setTimeout(() => {
+      void checkOrderStatuses();
+    }, 1500);
+
+    const pollInterval = setInterval(() => {
+      const hasActive = ordersRef.current.some((o) => o.status !== "completed");
+      if (hasActive) {
+        void checkOrderStatuses();
+      }
+    }, 30000);
 
     return () => {
       clearTimeout(syncTimer);
-      void supabase.removeChannel(channel);
+      clearTimeout(initialTrackTimer);
+      clearInterval(pollInterval);
     };
   }, [userPhone, syncPointsWithDatabase, pushNotification]);
 
@@ -395,13 +400,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const redeemPoints = useCallback(
     (cost: number): boolean => {
       if (points >= cost) {
-        setPoints((prev) => prev - cost);
-        const cleanPhone = userPhone.trim();
-        if (cleanPhone) {
-          const current = Number(localStorage.getItem(`badem_redeemed_${cleanPhone}`) || "0");
-          localStorage.setItem(`badem_redeemed_${cleanPhone}`, String(current + cost));
-        }
-
+        setPoints((prev) => Math.max(0, prev - cost));
         pushNotification(
           "🎟️ تم استبدال النقاط بنجاح",
           `تم استبدال ${cost} نقطة بنجاح، كود الخصم جاهز في محفظتك لاستخدامه في السلة.`,
@@ -411,7 +410,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
       return false;
     },
-    [points, userPhone, pushNotification]
+    [points, pushNotification]
   );
 
   const addAddress = useCallback((addr: Omit<SavedAddress, "id">) => {

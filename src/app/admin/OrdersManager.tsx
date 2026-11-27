@@ -1,15 +1,26 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { 
   ShoppingBag, Printer, X, Download, 
   Phone, MapPin, User, Gift, ExternalLink, 
   Trash2, Pencil, CheckCircle2, Loader2, Search, Filter, Truck, Store,
-  MessageCircle, Copy, Check
+  MessageCircle, Copy, Check, ChevronRight, ChevronLeft
 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
+import { sanitizeExcelCell } from "@/lib/excelExport";
 import { AdminStats } from "./AdminStats";
+
+const TRUSTED_MAPS_REGEX = /^https:\/\/(www\.)?google\.com\/maps\?q=-?\d+(\.\d+)?,-?\d+(\.\d+)?$/;
+
+function extractTrustedMapsLinks(notes?: string): string[] {
+  if (!notes) return [];
+  return notes
+    .replace(/[\[\]|]/g, " ")
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => TRUSTED_MAPS_REGEX.test(w));
+}
 
 export interface OrderItem {
   id?: string;
@@ -44,18 +55,30 @@ export interface AdminOrder {
 }
 
 interface OrdersManagerProps {
-  orders: AdminOrder[];
   productsCount: number;
   couponsCount: number;
+  refreshKey?: number;
+  onTotalCountChange?: (count: number) => void;
   fetchData: () => Promise<void>;
 }
 
+const ORDERS_PAGE_SIZE = 20;
+
 export const OrdersManager: React.FC<OrdersManagerProps> = ({
-  orders,
   productsCount,
   couponsCount,
+  refreshKey = 0,
+  onTotalCountChange,
   fetchData,
 }) => {
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalFiltered, setTotalFiltered] = useState(0);
+  const [totalAllOrders, setTotalAllOrders] = useState(0);
+  const [totalRevenue, setTotalRevenue] = useState(0);
+
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<AdminOrder | null>(null);
   const [editingOrder, setEditingOrder] = useState<AdminOrder | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -63,39 +86,67 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
 
   // حالات البحث والتصفية السريعة
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // تصفية الطلبات بناءً على البحث وحالة الطلب
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      const currentStatus = o.status || "pending";
-      const matchesStatus = statusFilter === "all" || currentStatus === statusFilter;
-      const cleanSearch = searchQuery.toLowerCase().trim();
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
-      const matchesSearch =
-        !cleanSearch ||
-        String(o.id).toLowerCase().includes(cleanSearch) ||
-        (o.customer_name && o.customer_name.toLowerCase().includes(cleanSearch)) ||
-        (o.customer_phone && o.customer_phone.toLowerCase().includes(cleanSearch)) ||
-        (o.city && o.city.toLowerCase().includes(cleanSearch)) ||
-        (o.district && o.district.toLowerCase().includes(cleanSearch));
+  const loadOrdersPage = useCallback(async () => {
+    setLoadingOrders(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(ORDERS_PAGE_SIZE),
+        status: statusFilter,
+        search: debouncedSearch,
+      });
+      const res = await fetch(`/api/admin/orders?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setOrders(Array.isArray(data.orders) ? data.orders : []);
+      setTotalFiltered(Number(data.total) || 0);
+      setTotalAllOrders(Number(data.totalAllOrders) || 0);
+      setTotalRevenue(Number(data.totalRevenue) || 0);
+      setTotalPages(Math.max(1, Number(data.totalPages) || 1));
+      if (onTotalCountChange && typeof data.totalAllOrders === "number") {
+        onTotalCountChange(data.totalAllOrders);
+      }
+    } catch (err) {
+      console.error("Failed to fetch paginated orders:", err);
+    } finally {
+      setLoadingOrders(false);
+    }
+  }, [page, statusFilter, debouncedSearch, onTotalCountChange]);
 
-      return matchesStatus && matchesSearch;
-    });
-  }, [orders, statusFilter, searchQuery]);
+  useEffect(() => {
+    void loadOrdersPage();
+  }, [loadOrdersPage, refreshKey]);
+
+  const filteredOrders = orders;
 
   // تحديث حالة الطلب
   const handleUpdateOrderStatus = useCallback(async (orderId: string, status: string) => {
     try {
-      const { error } = await supabase.from("orders").update({ status }).eq("id", orderId);
-      if (error) throw error;
-      await fetchData();
+      const res = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: orderId, status }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل التحديث");
+      await loadOrdersPage();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل التحديث";
       console.error("Failed to update status:", err);
       alert("تعذر تحديث حالة الطلب: " + msg);
     }
-  }, [fetchData]);
+  }, [loadOrdersPage]);
 
   // حذف الطلب نهائياً
   const handleDeleteOrder = useCallback(async (orderId: string) => {
@@ -103,15 +154,19 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
     if (!isConfirmed) return;
 
     try {
-      const { error } = await supabase.from("orders").delete().eq("id", orderId);
-      if (error) throw error;
+      const res = await fetch(`/api/admin/orders?id=${encodeURIComponent(orderId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
+      await loadOrdersPage();
       await fetchData();
       alert("تم حذف الطلب بنجاح ✅");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطأ أثناء الحذف";
       alert("حدث خطأ أثناء الحذف: " + msg);
     }
-  }, [fetchData]);
+  }, [loadOrdersPage, fetchData]);
 
   // حفظ التعديلات الشاملة للطلب
   const handleSaveOrderChanges = async (e: React.FormEvent) => {
@@ -122,9 +177,11 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
     try {
       const financials = calculateOrderFinancials(editingOrder);
 
-      const { error } = await supabase
-        .from("orders")
-        .update({
+      const res = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingOrder.id,
           customer_name: editingOrder.customer_name?.trim() || "",
           customer_phone: editingOrder.customer_phone?.trim() || "",
           city: editingOrder.city?.trim() || "",
@@ -134,12 +191,12 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
           delivery_fee: financials.deliveryFee,
           status: editingOrder.status || "pending",
           notes: editingOrder.notes || "",
-        })
-        .eq("id", editingOrder.id);
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
 
-      if (error) throw error;
-
-      await fetchData();
+      await loadOrdersPage();
       setEditingOrder(null);
       alert("تم تحديث بيانات الطلب بنجاح ✅");
     } catch (err: unknown) {
@@ -155,11 +212,8 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
     const fin = calculateOrderFinancials(ord);
     const cleanPhone = (ord.customer_phone || "").trim();
 
-    let gpsLink = "";
-    if (ord.notes && ord.notes.includes("https://")) {
-      const match = ord.notes.split(" ").find((w) => w.startsWith("https://"));
-      if (match) gpsLink = match;
-    }
+    const trustedLinks = extractTrustedMapsLinks(ord.notes);
+    const gpsLink = trustedLinks[0] || "";
 
     const dispatchText = `📦 *طلب توصيل جديد - متجر بادَم BADEM*
 ━━━━━━━━━━━━━━━━━━━
@@ -195,7 +249,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
 
     const text = statusMessages[ord.status || "pending"] || statusMessages.pending;
     const url = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
   };
 
   // تصدير ملف Excel مدقق محاسبياً
@@ -210,20 +264,20 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
 
       return `
       <tr>
-        <td style="text-align: center; font-weight: bold; mso-number-format:'\\@';">${o.id || ""}</td>
-        <td style="text-align: center;">${o.created_at ? new Date(o.created_at).toLocaleString("ar-SA") : ""}</td>
-        <td style="text-align: right; font-weight: bold;">${o.customer_name || ""}</td>
-        <td style="text-align: center; mso-number-format:'\\@';">${o.customer_phone || ""}</td>
-        <td style="text-align: right;">${o.city || ""}</td>
-        <td style="text-align: right;">${o.district || ""}</td>
-        <td style="text-align: right;">${o.street || ""}</td>
-        <td style="text-align: center;">${o.payment_method || ""}</td>
-        <td style="text-align: center; font-weight: bold;">${o.status || ""}</td>
+        <td style="text-align: center; font-weight: bold; mso-number-format:'\\@';">${sanitizeExcelCell(o.id)}</td>
+        <td style="text-align: center;">${sanitizeExcelCell(o.created_at ? new Date(o.created_at).toLocaleString("ar-SA") : "")}</td>
+        <td style="text-align: right; font-weight: bold;">${sanitizeExcelCell(o.customer_name)}</td>
+        <td style="text-align: center; mso-number-format:'\\@';">${sanitizeExcelCell(o.customer_phone)}</td>
+        <td style="text-align: right;">${sanitizeExcelCell(o.city)}</td>
+        <td style="text-align: right;">${sanitizeExcelCell(o.district)}</td>
+        <td style="text-align: right;">${sanitizeExcelCell(o.street)}</td>
+        <td style="text-align: center;">${sanitizeExcelCell(o.payment_method)}</td>
+        <td style="text-align: center; font-weight: bold;">${sanitizeExcelCell(o.status)}</td>
         <td style="text-align: center;">${fin.subtotal.toFixed(2)}</td>
         <td style="text-align: center;">${fin.discount.toFixed(2)}</td>
         <td style="text-align: center;">${fin.deliveryFee.toFixed(2)}</td>
         <td style="text-align: center; font-weight: bold; color: #4A0E17;">${fin.finalTotal.toFixed(2)}</td>
-        <td style="text-align: right;">${o.notes || ""}</td>
+        <td style="text-align: right;">${sanitizeExcelCell(o.notes)}</td>
       </tr>
       `;
     }).join("");
@@ -292,13 +346,6 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
     URL.revokeObjectURL(url);
   };
 
-  const totalRevenue = useMemo(() => {
-    return orders.reduce((sum, o) => {
-      const fin = calculateOrderFinancials(o);
-      return sum + fin.finalTotal;
-    }, 0);
-  }, [orders]);
-
   // شارة مظهر حالة الطلب
   const getStatusBadge = (status?: string) => {
     switch (status) {
@@ -320,7 +367,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
       {/* 📊 الإحصائيات وشريط التاريخ الحي الموحد (تم استدعاؤها عبر AdminStats) */}
       <AdminStats
         totalRevenue={totalRevenue}
-        ordersCount={orders.length}
+        ordersCount={totalAllOrders}
         productsCount={productsCount}
         couponsCount={couponsCount}
       />
@@ -375,7 +422,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
             <button
               key={tab.id}
               type="button"
-              onClick={() => setStatusFilter(tab.id)}
+              onClick={() => { setStatusFilter(tab.id); setPage(1); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 cursor-pointer ${
                 statusFilter === tab.id
                   ? "bg-[#4A0E17] text-white shadow-xs"
@@ -390,7 +437,12 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
 
       {/* 📋 قائمة الطلبات مع التفصيل المالي وأزرار العمليات السريعة */}
       <div className="space-y-4">
-        {filteredOrders.length === 0 ? (
+        {loadingOrders ? (
+          <div className="bg-white p-12 text-center rounded-3xl border border-stone-200 text-stone-400 shadow-2xs space-y-2">
+            <Loader2 className="w-8 h-8 animate-spin mx-auto text-[#4A0E17]" />
+            <p className="font-bold text-xs text-stone-600">جاري تحميل الطلبات...</p>
+          </div>
+        ) : filteredOrders.length === 0 ? (
           <div className="bg-white p-12 text-center rounded-3xl border border-stone-200 text-stone-400 shadow-2xs space-y-2">
             <ShoppingBag className="w-12 h-12 mx-auto stroke-[1.5] text-stone-300" />
             <p className="font-bold text-sm text-stone-700">لا توجد طلبات مطابقة للبحث أو الفلتر المختار.</p>
@@ -550,18 +602,26 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
                         <MapPin className="w-3.5 h-3.5 text-[#4A0E17] shrink-0 mt-0.5" />
                         <span>{ord.city}، {ord.district} {ord.street ? `- ${ord.street}` : ""}</span>
                       </div>
-                      {ord.notes && ord.notes.includes("https://") && (
-                        <div>
-                          {ord.notes.split(" ").map((word, i) => 
-                            word.startsWith("https://") ? (
-                              <a key={i} href={word} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 mt-1 hover:underline">
+                      {(() => {
+                        const trustedGpsLinks = extractTrustedMapsLinks(ord.notes);
+                        if (trustedGpsLinks.length === 0) return null;
+                        return (
+                          <div>
+                            {trustedGpsLinks.map((url, i) => (
+                              <a
+                                key={i}
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 mt-1 hover:underline"
+                              >
                                 <span>📍 فتح موقع العميل (GPS)</span>
                                 <ExternalLink className="w-3 h-3" />
                               </a>
-                            ) : null
-                          )}
-                        </div>
-                      )}
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -656,6 +716,37 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
               </div>
             );
           })
+        )}
+
+        {/* 🔢 شريط التنقل بين الصفحات (Server-Side Pagination) */}
+        {totalPages > 1 && (
+          <div className="bg-white p-3.5 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center justify-between text-xs font-bold">
+            <span className="text-stone-500">
+              صفحة <strong className="text-[#4A0E17] font-mono">{page}</strong> من{" "}
+              <strong className="text-[#4A0E17] font-mono">{totalPages}</strong> (إجمالي{" "}
+              <strong className="font-mono">{totalFiltered}</strong> طلب)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loadingOrders}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-xl bg-[#FAF5ED] border border-stone-200 text-[#4A0E17] hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+                <span>السابق</span>
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages || loadingOrders}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-xl bg-[#4A0E17] text-white hover:bg-[#36070E] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition"
+              >
+                <span>التالي</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

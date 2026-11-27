@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { 
-  Users, Crown, Star,Phone, MessageCircle, 
-  Search, Download, DollarSign,  MapPin, 
-  Calendar,  ArrowUpDown 
+  Users, Crown, Star, Phone, MessageCircle, 
+  Search, Download, DollarSign, MapPin, 
+  Calendar, ArrowUpDown, ChevronRight, ChevronLeft, Loader2
 } from "lucide-react";
 import { formatCurrency } from "@/lib/orderPricing";
-import type { AdminOrder } from "./OrdersManager";
+import { sanitizeExcelCell } from "@/lib/excelExport";
 
 export interface AggregatedCustomer {
   phone: string;
@@ -19,121 +19,59 @@ export interface AggregatedCustomer {
   tier: "vip" | "loyal" | "new";
 }
 
-interface CustomersManagerProps {
-  orders: AdminOrder[];
-}
+const CUSTOMERS_PAGE_SIZE = 25;
 
-export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) => {
+export const CustomersManager: React.FC = () => {
+  const [customers, setCustomers] = useState<AggregatedCustomer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalFiltered, setTotalFiltered] = useState(0);
+  const [stats, setStats] = useState({ total: 0, vip: 0, loyal: 0, avgSpend: 0 });
+
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedTier, setSelectedTier] = useState<"all" | "vip" | "loyal" | "new">("all");
   const [sortBy, setSortBy] = useState<"spent" | "orders" | "recent">("spent");
 
-  // تجميع ومعالجة بيانات العملاء من سجل الطلبات المعتمد
-  const customersList = useMemo(() => {
-    const customerMap = new Map<string, {
-      name: string;
-      phone: string;
-      ordersCount: number;
-      totalSpent: number;
-      lastOrderDate: string;
-      citiesSet: Set<string>;
-    }>();
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
-    orders.forEach((ord) => {
-      const rawPhone = (ord.customer_phone || "").trim();
-      if (!rawPhone) return;
-
-      // تنظيف رقم الهاتف لضمان توحيد الحسابات للعميل الواحد
-      const cleanPhone = rawPhone.replace(/[^0-9]/g, "");
-      const finalPhone = cleanPhone.startsWith("966") 
-        ? "0" + cleanPhone.slice(3) 
-        : cleanPhone.startsWith("5") 
-        ? "0" + cleanPhone 
-        : cleanPhone;
-
-      const orderAmount = Number(ord.total_amount) || 0;
-      const orderDate = ord.created_at || new Date().toISOString();
-      const customerName = (ord.customer_name || "").trim() || "عميل بادَم";
-      const cityName = (ord.city || "الرياض").trim();
-
-      if (!customerMap.has(finalPhone)) {
-        customerMap.set(finalPhone, {
-          name: customerName,
-          phone: finalPhone,
-          ordersCount: 1,
-          totalSpent: orderAmount,
-          lastOrderDate: orderDate,
-          citiesSet: new Set([cityName]),
-        });
-      } else {
-        const existing = customerMap.get(finalPhone)!;
-        existing.ordersCount += 1;
-        existing.totalSpent += orderAmount;
-        existing.citiesSet.add(cityName);
-        // تحديث الاسم وآخر تاريخ طلب للأحدث
-        if (new Date(orderDate) > new Date(existing.lastOrderDate)) {
-          existing.lastOrderDate = orderDate;
-          if (customerName && customerName !== "عميل بادَم") {
-            existing.name = customerName;
-          }
-        }
-      }
-    });
-
-    const result: AggregatedCustomer[] = [];
-    customerMap.forEach((data) => {
-      // تصنيف العميل بحسب قيمة مشترياته وتكرار زياراته
-      let tier: "vip" | "loyal" | "new" = "new";
-      if (data.totalSpent >= 400 || data.ordersCount >= 4) {
-        tier = "vip";
-      } else if (data.ordersCount > 1 || data.totalSpent >= 200) {
-        tier = "loyal";
-      }
-
-      result.push({
-        phone: data.phone,
-        name: data.name,
-        ordersCount: data.ordersCount,
-        totalSpent: data.totalSpent,
-        lastOrderDate: data.lastOrderDate,
-        cities: Array.from(data.citiesSet),
-        tier,
+  const fetchCustomers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(CUSTOMERS_PAGE_SIZE),
+        tier: selectedTier,
+        sortBy,
+        search: debouncedSearch,
       });
-    });
+      const res = await fetch(`/api/admin/customers?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setCustomers(Array.isArray(data.customers) ? data.customers : []);
+      setTotalFiltered(Number(data.total) || 0);
+      setTotalPages(Math.max(1, Number(data.totalPages) || 1));
+      if (data.stats) setStats(data.stats);
+    } catch (err) {
+      console.error("Failed to fetch customers:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [page, selectedTier, sortBy, debouncedSearch]);
 
-    // الترتيب بحسب الاختيار
-    return result.sort((a, b) => {
-      if (sortBy === "spent") return b.totalSpent - a.totalSpent;
-      if (sortBy === "orders") return b.ordersCount - a.ordersCount;
-      return new Date(b.lastOrderDate).getTime() - new Date(a.lastOrderDate).getTime();
-    });
-  }, [orders, sortBy]);
+  useEffect(() => {
+    void fetchCustomers();
+  }, [fetchCustomers]);
 
-  // إحصائيات سريعة للترويسة
-  const stats = useMemo(() => {
-    const total = customersList.length;
-    const vip = customersList.filter((c) => c.tier === "vip").length;
-    const loyal = customersList.filter((c) => c.tier === "loyal").length;
-    const totalRevenue = customersList.reduce((acc, c) => acc + c.totalSpent, 0);
-    const avgSpend = total > 0 ? totalRevenue / total : 0;
-
-    return { total, vip, loyal, avgSpend };
-  }, [customersList]);
-
-  // تصفية النتائج بالبحث والفئات
-  const filteredCustomers = useMemo(() => {
-    return customersList.filter((c) => {
-      const q = searchQuery.toLowerCase().trim();
-      const matchSearch =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.phone.includes(q) ||
-        c.cities.some((city) => city.toLowerCase().includes(q));
-
-      const matchTier = selectedTier === "all" || c.tier === selectedTier;
-      return matchSearch && matchTier;
-    });
-  }, [customersList, searchQuery, selectedTier]);
+  const customersList = customers;
+  const filteredCustomers = customers;
 
   // فتح واتساب بمحتوى تسويقي راقٍ
   const handleOpenWhatsApp = (customer: AggregatedCustomer) => {
@@ -145,7 +83,7 @@ export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) =>
       : cleanPhone;
 
     const message = `أهلاً بك أستاذ ${customer.name} في متجر بادَم للبقلاوة الفاخرة ✨\nيسعدنا دائماً اختيارك لضيافتك ويسرنا تقديم خدمة حصرية لكم دائماً `;
-    window.open(`https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`, "_blank");
+    window.open(`https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 
   // تصدير دليل العملاء إلى ملف Excel
@@ -157,13 +95,13 @@ export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) =>
 
     const rows = customersList.map((c) => `
       <tr>
-        <td style="text-align: right; font-weight: bold;">${c.name}</td>
-        <td style="text-align: center; mso-number-format:'\\@'; font-weight: bold;">${c.phone}</td>
+        <td style="text-align: right; font-weight: bold;">${sanitizeExcelCell(c.name)}</td>
+        <td style="text-align: center; mso-number-format:'\\@'; font-weight: bold;">${sanitizeExcelCell(c.phone)}</td>
         <td style="text-align: center;">${c.tier === "vip" ? "عميل VIP" : c.tier === "loyal" ? "عميل مخلص" : "عميل جديد"}</td>
         <td style="text-align: center;">${c.ordersCount}</td>
         <td style="text-align: center; font-weight: bold; color: #4A0E17;">${c.totalSpent.toFixed(2)}</td>
-        <td style="text-align: right;">${c.cities.join(" - ")}</td>
-        <td style="text-align: center;">${new Date(c.lastOrderDate).toLocaleDateString("ar-SA")}</td>
+        <td style="text-align: right;">${sanitizeExcelCell(c.cities.join(" - "))}</td>
+        <td style="text-align: center;">${sanitizeExcelCell(new Date(c.lastOrderDate).toLocaleDateString("ar-SA"))}</td>
       </tr>
     `).join("");
 
@@ -296,7 +234,7 @@ export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) =>
               <ArrowUpDown className="w-3.5 h-3.5 text-[#C59B27]" />
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as "spent" | "orders" | "recent")}
+                onChange={(e) => { setSortBy(e.target.value as "spent" | "orders" | "recent"); setPage(1); }}
                 className="bg-transparent font-bold focus:outline-hidden cursor-pointer"
               >
                 <option value="spent">الأعلى مشتريات (LTV)</option>
@@ -322,15 +260,15 @@ export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) =>
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1">
           <span className="text-[11px] font-bold text-stone-400 shrink-0">تصنيف العميل:</span>
           {[
-            { id: "all", label: `الكل (${customersList.length})` },
+            { id: "all", label: `الكل (${stats.total})` },
             { id: "vip", label: ` VIP (${stats.vip})` },
             { id: "loyal", label: `⭐ دائمون (${stats.loyal})` },
-            { id: "new", label: `✨ جدد (${stats.total - stats.vip - stats.loyal})` },
+            { id: "new", label: `✨ جدد (${Math.max(0, stats.total - stats.vip - stats.loyal)})` },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setSelectedTier(tab.id as typeof selectedTier)}
+              onClick={() => { setSelectedTier(tab.id as typeof selectedTier); setPage(1); }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition shrink-0 cursor-pointer ${
                 selectedTier === tab.id
                   ? "bg-[#4A0E17] text-white shadow-xs font-black"
@@ -345,7 +283,12 @@ export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) =>
 
       {/* 👥 جدول وبطاقات دليل العملاء */}
       <div className="space-y-3">
-        {filteredCustomers.length === 0 ? (
+        {loading ? (
+          <div className="bg-white p-12 text-center rounded-3xl border border-stone-200 text-stone-400 shadow-2xs space-y-2">
+            <Loader2 className="w-8 h-8 animate-spin mx-auto text-[#4A0E17]" />
+            <p className="font-bold text-xs text-stone-600">جاري تحميل دليل العملاء...</p>
+          </div>
+        ) : filteredCustomers.length === 0 ? (
           <div className="bg-white p-12 text-center rounded-3xl border border-stone-200 text-stone-400 shadow-2xs space-y-2">
             <Users className="w-12 h-12 mx-auto stroke-[1.5] text-stone-300" />
             <p className="font-bold text-sm text-stone-700">لم يتم العثور على عملاء مطابقين للبحث المختار.</p>
@@ -452,6 +395,36 @@ export const CustomersManager: React.FC<CustomersManagerProps> = ({ orders }) =>
               </div>
             );
           })
+        )}
+
+        {totalPages > 1 && (
+          <div className="bg-white p-3.5 rounded-2xl border border-stone-200/80 shadow-2xs flex items-center justify-between text-xs font-bold">
+            <span className="text-stone-500">
+              صفحة <strong className="text-[#4A0E17] font-mono">{page}</strong> من{" "}
+              <strong className="text-[#4A0E17] font-mono">{totalPages}</strong> (إجمالي{" "}
+              <strong className="font-mono">{totalFiltered}</strong> عميل)
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-xl bg-[#FAF5ED] border border-stone-200 text-[#4A0E17] hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+                <span>السابق</span>
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-xl bg-[#4A0E17] text-white hover:bg-[#36070E] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition"
+              >
+                <span>التالي</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

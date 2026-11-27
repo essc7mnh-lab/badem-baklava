@@ -27,6 +27,7 @@ export const Navbar: React.FC = () => {
     setIsNotificationsOpen,
     unreadNotificationsCount = 0,
     setIsMenuOpen,
+    orders = [],
   } = useUser();
 
   const isAr = language === "ar";
@@ -35,10 +36,18 @@ export const Navbar: React.FC = () => {
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [isBranchCardOpen, setIsBranchCardOpen] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<{ id: string } | null>(null);
+  const [dismissedOrderId, setDismissedOrderId] = useState<string | null>(null);
 
-  // 🕒 حساب الوقت الحقيقي بتوقيت الرياض (Asia/Riyadh) مطابق لجوجل ماب
-  const [currentTime, setCurrentTime] = useState(new Date());
+  // 🕒 تهيئة الوقت بعد الـ Hydration لتفادي أي تعارض بين السيرفر والمتصفح
+  const [currentTime, setCurrentTime] = useState<Date | null>(null);
+
+  // قراءة الطلب النشط مباشرة من UserContext (المتزامن مع badem_user_orders)
+  const activeOrder = useMemo(() => {
+    const found = orders.find(
+      (o) => o.status !== "completed" && o.status !== "cancelled" && o.id !== dismissedOrderId
+    );
+    return found ? { id: found.id } : null;
+  }, [orders, dismissedOrderId]);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -46,28 +55,24 @@ export const Navbar: React.FC = () => {
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
 
+    const initTimer = setTimeout(() => setCurrentTime(new Date()), 0);
     const timer = setInterval(() => setCurrentTime(new Date()), 60000);
-
-    const orderTimer = setTimeout(() => {
-      try {
-        const savedOrders = JSON.parse(localStorage.getItem("badem_recent_orders") || "[]");
-        if (Array.isArray(savedOrders) && savedOrders.length > 0) {
-          setActiveOrder(savedOrders[0]);
-        }
-      } catch {
-        // تجاوز صامت
-      }
-    }, 0);
 
     return () => {
       window.removeEventListener("scroll", handleScroll);
+      clearTimeout(initTimer);
       clearInterval(timer);
-      clearTimeout(orderTimer);
     };
   }, []);
 
   // فحص حالة الفرع التلقائية (من 4:00 عصراً حتى 12:00 منتصف الليل)
   const branchStatus = useMemo(() => {
+    if (!currentTime) {
+      return {
+        isOpen: true,
+        statusText: isAr ? "يومياً: 4:00 م – 12:00 ص" : "Daily: 4:00 PM – 12:00 AM",
+      };
+    }
     try {
       const formatter = new Intl.DateTimeFormat("en-US", {
         timeZone: "Asia/Riyadh",
@@ -367,7 +372,7 @@ export const Navbar: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => setActiveOrder(null)}
+              onClick={() => setDismissedOrderId(activeOrder.id)}
               className="text-emerald-300 hover:text-white transition cursor-pointer"
               title="إخفاء"
             >

@@ -99,7 +99,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onCheckout }) => {
                 {/* صورة الصنف */}
                 <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-stone-100 shrink-0 bg-stone-50">
                   <Image
-                    src={item.image || "/hero-baklava.png"}
+                    src={item.image || "/placeholder-baklava.svg"}
                     alt={item.title || "منتج"}
                     fill
                     sizes="56px"

@@ -4,10 +4,14 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.error("⚠️ تنبيه أمني: مفاتيح Supabase غير موجودة في ملف .env.local أو لم يتم إعادة تشغيل السيرفر.");
+  throw new Error(
+    "Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY environment variables."
+  );
 }
 
-export const supabase = createClient(
-  supabaseUrl || "",
-  supabaseAnonKey || ""
-);
+/**
+ * عميل المتصفح العام (Public Read-Only Catalog Client).
+ * محصور بقراءة جداول الكتالوج العامة فقط وفق سياسات RLS الصارمة.
+ * جميع عمليات الإدارة والطلبات والكوبونات والولاء والتقييمات تمر حصراً عبر السيرفر (API Routes).
+ */
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);

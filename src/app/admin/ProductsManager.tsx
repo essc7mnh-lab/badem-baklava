@@ -6,7 +6,6 @@ import {
   Plus, Trash2, Edit3, ImageIcon, 
   Upload, Loader2, Sparkles, Wand2, Check, Eye, EyeOff, X, Scale, Coffee
 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 import { 
   translateToGourmetEnglish, 
   QUICK_INGREDIENT_ICONS 
@@ -107,8 +106,8 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        if (file.size > 8 * 1024 * 1024) {
-          alert(`الملف ${file.name} كبير جداً، يرجى اختيار صور أقل من 8 ميجابايت`);
+        if (file.size > 5 * 1024 * 1024) {
+          alert(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`);
           continue;
         }
 
@@ -182,12 +181,22 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       };
 
       if (editingProdId) {
-        const { error } = await supabase.from("products").update(payload).eq("id", editingProdId);
-        if (error) throw error;
+        const res = await fetch("/api/admin/products", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editingProdId, payload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
         alert("تم تحديث المنتج وأسعاره بنجاح! ✏️");
       } else {
-        const { error } = await supabase.from("products").insert([payload]);
-        if (error) throw error;
+        const res = await fetch("/api/admin/products", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
         alert("تم حفظ المنتج الجديد وأسعار أوزانه بنجاح! ✨");
       }
 
@@ -222,12 +231,13 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
     setInlineEditingPriceId(null);
 
     try {
-      const { error } = await supabase
-        .from("products")
-        .update({ base_price: cleanNum })
-        .eq("id", prodId);
-
-      if (error) throw error;
+      const res = await fetch("/api/admin/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: prodId, payload: { base_price: cleanNum } }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل التحديث");
     } catch (err: unknown) {
       console.error("Failed to update quick price:", err);
       alert("تعذر تحديث السعر، يرجى المحاولة مرة أخرى.");
@@ -243,12 +253,13 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
     );
 
     try {
-      const { error } = await supabase
-        .from("products")
-        .update({ is_available: nextStatus })
-        .eq("id", product.id);
-
-      if (error) throw error;
+      const res = await fetch("/api/admin/products", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: product.id, payload: { is_available: nextStatus } }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل التحديث");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل التحديث";
       alert("تعذر تحديث حالة الصنف: " + msg);
@@ -259,8 +270,11 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
   const handleDeleteProduct = async (id: string) => {
     if (confirm("هل أنت متأكد من حذف هذا المنتج نهائياً؟")) {
       try {
-        const { error } = await supabase.from("products").delete().eq("id", id);
-        if (error) throw error;
+        const res = await fetch(`/api/admin/products?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
@@ -684,7 +698,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
             <div key={p.id} className="bg-white p-4 rounded-3xl border border-stone-200 flex flex-col justify-between gap-3 shadow-2xs">
               <div className="flex items-center justify-between gap-3">
                 <div className="relative w-16 h-16 rounded-2xl overflow-hidden border border-stone-100 bg-stone-50 shrink-0">
-                  <Image src={p.image_url || "/hero-baklava.png"} alt={p.title_ar} fill sizes="64px" className="object-cover" />
+                  <Image src={p.image_url || "/placeholder-baklava.svg"} alt={p.title_ar} fill sizes="64px" className="object-cover" />
                   {imagesCount > 1 && (
                     <span className="absolute top-1 left-1 bg-black/60 backdrop-blur-xs text-white text-[8px] font-bold px-1.5 py-0.5 rounded-full">
                       +{imagesCount}

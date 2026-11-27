@@ -228,7 +228,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
   }, [fetchedWeights, productIdKey, product]);
 
   const imagesList = useMemo<string[]>(() => {
-    if (!product) return ["/hero-baklava.png"];
+    if (!product) return ["/placeholder-baklava.svg"];
 
     if (Array.isArray(product.images) && product.images.length > 0) {
       return product.images.filter(Boolean);
@@ -237,7 +237,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
       return product.image_urls.filter(Boolean);
     }
     const single = product.image || product.image_url;
-    return single ? [single] : ["/hero-baklava.png"];
+    return single ? [single] : ["/placeholder-baklava.svg"];
   }, [product]);
 
   const isSoldOut = Boolean(
@@ -340,14 +340,14 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
     const fetchProductReviews = async () => {
       setLoadingReviews(true);
       try {
-        const { data, error } = await supabase
-          .from("reviews")
-          .select("*")
-          .eq("product_id", product.id)
-          .order("created_at", { ascending: false });
+        const res = await fetch(`/api/reviews?productId=${encodeURIComponent(String(product.id))}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
 
-        if (isMounted && data && !error) {
-          setReviewsList(data as ReviewItem[]);
+        if (isMounted && Array.isArray(data.reviews)) {
+          setReviewsList(data.reviews as ReviewItem[]);
         }
       } catch (err) {
         console.error("Failed to load reviews:", err);
@@ -404,7 +404,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
         id: product.id,
         title: isAr ? productTitleAr : productTitleEn,
         price: currentPrice,
-        image: imagesList[0] || "/hero-baklava.png",
+        image: imagesList[0] || "/placeholder-baklava.svg",
         portionNote: hasWeights ? selectedWeightLabel : "",
       },
       e
@@ -433,52 +433,36 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
 
     setSubmittingReview(true);
     try {
-      const { data: existingReviews, error: countError } = await supabase
-        .from("reviews")
-        .select("id")
-        .eq("product_id", product.id)
-        .eq("customer_phone", finalPhone);
+      const res = await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: product.id,
+          customerName: finalName,
+          customerPhone: finalPhone,
+          rating: userRating,
+          comment: newComment.trim(),
+        }),
+      });
 
-      if (countError) throw countError;
-
-      if (existingReviews && existingReviews.length >= 2) {
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.review) {
         showToast(
-          isAr
-            ? "عذراً، لقد وصلت الحد الأقصى المسموح (تعليقين اثنين) لهذا المنتج."
-            : "Sorry, you have reached the maximum limit of 2 reviews for this product.",
+          data.error || (isAr ? "تعذر إرسال التقييم، يرجى المحاولة لاحقاً" : "Failed to post review"),
           "error"
         );
-        setSubmittingReview(false);
         return;
       }
 
-      const { data, error } = await supabase
-        .from("reviews")
-        .insert([
-          {
-            product_id: product.id,
-            customer_name: finalName,
-            customer_phone: finalPhone,
-            rating: userRating,
-            comment: newComment.trim(),
-          },
-        ])
-        .select()
-        .single();
-
-      if (data && !error) {
-        setReviewsList((prev) => [data as ReviewItem, ...prev]);
-        setNewComment("");
-        setReviewerName("");
-        showToast(
-          isAr
-            ? "شكراً لتقييمك! تم حفظ ونشر رأيك بنجاح 🌟"
-            : "Thank you! Review posted successfully 🌟",
-          "success"
-        );
-      } else {
-        throw error;
-      }
+      setReviewsList((prev) => [data.review as ReviewItem, ...prev]);
+      setNewComment("");
+      setReviewerName("");
+      showToast(
+        isAr
+          ? "شكراً لتقييمك! تم حفظ ونشر رأيك بنجاح 🌟"
+          : "Thank you! Review posted successfully 🌟",
+        "success"
+      );
     } catch (err) {
       console.error("Error submitting review:", err);
       showToast(isAr ? "تعذر إرسال التقييم، يرجى المحاولة لاحقاً" : "Failed to post review", "error");
@@ -555,7 +539,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
           <div className="bg-white rounded-3xl p-3 sm:p-4 shadow-2xs border border-stone-200/90 flex flex-col items-center">
             <div className="relative w-full aspect-4/3 sm:aspect-16/10 rounded-2xl overflow-hidden shadow-sm border border-stone-200/60 bg-[#F7F2EB] group">
               <Image
-                src={imagesList[currentImageIndex] || "/hero-baklava.png"}
+                src={imagesList[currentImageIndex] || "/placeholder-baklava.svg"}
                 alt={`${isAr ? productTitleAr : productTitleEn} - ${currentImageIndex + 1}`}
                 fill
                 priority

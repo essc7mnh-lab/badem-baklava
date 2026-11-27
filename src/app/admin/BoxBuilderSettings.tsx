@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-import { supabase } from "@/lib/supabase/supabase";
 import { 
   PackagePlus, 
   Save, 
@@ -81,18 +80,12 @@ export const BoxBuilderSettings: React.FC = () => {
 const fetchSettings = useCallback(async () => {
     setLoading(true);
     try {
-      // 🎯 جلب جدول الأقسام الحقيقي (الذي يظهر في الترويسة: الأقسام 3) مع بقية الإعدادات
-      const [
-        { data: sData }, 
-        { data: tData },
-        { data: cData },
-        { data: pData }
-      ] = await Promise.all([
-        supabase.from("box_builder_settings").select("*").eq("id", "default").maybeSingle(),
-        supabase.from("custom_box_tiers").select("*").order("capacity", { ascending: true }),
-        supabase.from("categories").select("*"), // 👈 جدول الأقسام الفعلي
-        supabase.from("products").select("category_ar, category, category_id"),
-      ]);
+      const res = await fetch("/api/admin/box-settings", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load box settings");
+      const data = await res.json();
+      const sData = data.settings;
+      const tData = data.tiers;
+      const cData = data.categories;
 
       // 1. تعيين إعدادات البوكس
       if (sData) {
@@ -111,22 +104,11 @@ const fetchSettings = useCallback(async () => {
         setTiers(defaultTiers);
       }
 
-      // 3. 🌟 استخراج الأقسام الثلاثة من جدول categories مباشرة
+      // 3. استخراج الأقسام من جدول categories
       const uniqueCats = new Set<string>();
-
       if (cData && Array.isArray(cData) && cData.length > 0) {
         cData.forEach((c: { name_ar?: string; title_ar?: string; name?: string; title?: string }) => {
           const catName = c.name_ar || c.title_ar || c.name || c.title;
-          if (catName && typeof catName === "string" && catName.trim()) {
-            uniqueCats.add(catName.trim());
-          }
-        });
-      }
-
-      // كاحتياط في حال لم يجد شيئاً في جدول categories
-      if (uniqueCats.size === 0 && pData && Array.isArray(pData)) {
-        pData.forEach((p: { category_ar?: string; category?: string }) => {
-          const catName = p.category_ar || p.category;
           if (catName && typeof catName === "string" && catName.trim()) {
             uniqueCats.add(catName.trim());
           }
@@ -186,31 +168,13 @@ const fetchSettings = useCallback(async () => {
   const handleSave = async () => {
     setSaving(true);
     try {
-      // 1. حفظ الإعدادات العامة والأقسام المعتمدة
-      const { error: sErr } = await supabase.from("box_builder_settings").upsert({
-        id: "default",
-        pricing_mode: settings.pricing_mode,
-        packaging_fee: Number(settings.packaging_fee),
-        is_enabled: settings.is_enabled,
-        allowed_categories: settings.allowed_categories,
-        updated_at: new Date().toISOString(),
+      const res = await fetch("/api/admin/box-settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings, tiers }),
       });
-      if (sErr) throw new Error(`خطأ في حفظ الإعدادات: ${sErr.message}`);
-
-      // 2. حفظ مقاسات البوكسات
-      for (const t of tiers) {
-        const { error: tErr } = await supabase.from("custom_box_tiers").upsert({
-          id: t.id,
-          name_ar: t.name_ar,
-          name_en: t.name_en,
-          subtitle_ar: t.subtitle_ar || "",
-          capacity: Number(t.capacity),
-          price: Number(t.price),
-          is_active: t.is_active ?? true,
-          updated_at: new Date().toISOString(),
-        });
-        if (tErr) throw new Error(`خطأ في حفظ ${t.name_ar}: ${tErr.message}`);
-      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "تعذر الحفظ");
 
       alert("تم حفظ إعدادات البوكسات والأقسام المعتمدة بنجاح! 📦✨");
       await fetchSettings();

@@ -18,7 +18,6 @@ import { useUser } from "@/context/UserContext";
 import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useToast } from "@/context/ToastContext";
-import { supabase } from "@/lib/supabase/supabase";
 
 interface LoyaltyRewardItem {
   id: string;
@@ -34,14 +33,8 @@ interface SavedCoupon {
   created_at: string;
 }
 
-// 🛡️ دالة مساعدة خارجية ومستقلة لتوليد كود الكوبون بعيداً عن دورة تصيير المكون
-function generateCouponCode(discountPercent: number): string {
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  return `BADEM-${discountPercent}-${randomSuffix}`;
-}
-
 export const RewardsModal: React.FC = () => {
-  const { isRewardsOpen, setIsRewardsOpen, points = 0, redeemPoints } = useUser();
+  const { isRewardsOpen, setIsRewardsOpen, userPhone, points = 0, redeemPoints, syncPointsWithDatabase } = useUser();
   const { applyCoupon, setIsCartOpen } = useCart();
   const { language } = useLanguage();
   const isAr = language === "ar";
@@ -66,7 +59,7 @@ export const RewardsModal: React.FC = () => {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isRewardsOpen, setIsRewardsOpen]);
 
-  // 🛡️ النمط الهندسي القياسي لجلب البيانات غير المتزامنة مع صمام تنظيف وإلغاء
+  // 🛡️ جلب بيانات المكافآت والنقاط الحقيقية والكوبونات من السيرفر فقط
   useEffect(() => {
     if (!isRewardsOpen) return;
 
@@ -74,52 +67,27 @@ export const RewardsModal: React.FC = () => {
 
     const fetchLoyaltyData = async () => {
       try {
-        // 1. جلب قائمة المكافآت وإعدادات النقاط بالتوازي
-        const [rewardsRes, settingsRes] = await Promise.all([
-          supabase
-            .from("loyalty_rewards")
-            .select("*")
-            .order("points_required", { ascending: true }),
-          supabase
-            .from("store_settings")
-            .select("*")
-            .eq("id", "loyalty")
-            .maybeSingle(),
-        ]);
+        const res = await fetch(
+          `/api/rewards?phone=${encodeURIComponent(userPhone.trim())}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) throw new Error("Failed to load rewards");
+        const data = await res.json();
 
         if (!isMounted) return;
 
-        if (rewardsRes.data) {
-          setRewards(rewardsRes.data);
+        if (Array.isArray(data.rewards)) {
+          setRewards(data.rewards);
         }
-
-        if (settingsRes.data?.points_per_sar) {
-          setPointsPerSar(Number(settingsRes.data.points_per_sar));
+        if (data.pointsPerSar) {
+          setPointsPerSar(Number(data.pointsPerSar));
         }
-
-        // 2. التحقق من صحة الكوبونات المحفوظة محلياً عبر قاعدة البيانات
-        try {
-          const stored = localStorage.getItem("badem_saved_coupons");
-          const localCoupons: SavedCoupon[] = stored ? JSON.parse(stored) : [];
-
-          if (localCoupons.length > 0) {
-            const codes = localCoupons.map((c) => c.code);
-            const { data: validCoupons } = await supabase
-              .from("coupons")
-              .select("code, discount_percent, created_at, is_used")
-              .in("code", codes)
-              .eq("is_used", false);
-
-            if (isMounted && validCoupons) {
-              setMyCoupons(validCoupons);
-              localStorage.setItem("badem_saved_coupons", JSON.stringify(validCoupons));
-            }
-          } else if (isMounted) {
-            setMyCoupons([]);
-          }
-        } catch (storageErr) {
-          console.warn("LocalStorage parse error:", storageErr);
+        if (Array.isArray(data.coupons)) {
+          setMyCoupons(data.coupons);
+        } else {
+          setMyCoupons([]);
         }
+        void syncPointsWithDatabase();
       } catch (err) {
         console.error("Error loading loyalty rewards:", err);
       } finally {
@@ -134,63 +102,66 @@ export const RewardsModal: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [isRewardsOpen]);
+  }, [isRewardsOpen, userPhone, syncPointsWithDatabase]);
 
   if (!isRewardsOpen) return null;
 
-  // استبدال النقاط وتوليد الكوبون الفوري
+  // استبدال النقاط وتوليد الكوبون بشكل ذري وآمن عبر السيرفر فقط
   const handleRedeem = async (reward: LoyaltyRewardItem) => {
+    if (!userPhone?.trim()) {
+      showToast(
+        isAr ? "يرجى تسجيل رقم جوالك في ملفك الشخصي أولاً" : "Please save your phone number in profile first",
+        "error"
+      );
+      return;
+    }
+
     if (points < reward.points_required) {
       showToast(isAr ? "رصيد نقاطك غير كافٍ لهذا الخصم ❌" : "Insufficient points ❌", "error");
       return;
     }
-setRedeemingId(reward.id);
+
+    setRedeemingId(reward.id);
     try {
-      // ✅ استدعاء الدالة الخارجية بأمان تام
-      const generatedCode = generateCouponCode(reward.discount_percent);
+      const res = await fetch("/api/rewards", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: userPhone.trim(),
+          rewardId: reward.id,
+        }),
+      });
 
-      // 1. تسجيل الكوبون في جدول الكوبونات
-      const { error: insertError } = await supabase.from("coupons").insert([
-        {
-          code: generatedCode,
-          discount_percent: reward.discount_percent,
-          is_used: false,
-          is_active: true,
-        },
-      ]);
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.coupon?.code) {
+        throw new Error(data.error || "تعذر الاستبدال حالياً");
+      }
 
-
-      if (insertError) throw insertError;
-
-      // 2. خصم النقاط من رصيد المستخدم
-      redeemPoints(reward.points_required);
-
-      // 3. إضافة الكوبون للمحفظة المحلية وتحديث الواجهة
       const newSavedCoupon: SavedCoupon = {
-        code: generatedCode,
-        discount_percent: reward.discount_percent,
-        created_at: new Date().toISOString(),
+        code: data.coupon.code,
+        discount_percent: Number(data.coupon.discount_percent) || reward.discount_percent,
+        created_at: data.coupon.created_at || new Date().toISOString(),
       };
 
-      const updatedList = [newSavedCoupon, ...myCoupons];
-      setMyCoupons(updatedList);
-      try {
-        localStorage.setItem("badem_saved_coupons", JSON.stringify(updatedList));
-      } catch {
-        // تجاوز صامت في حال امتلاء مساحة التخزين المحلية
-      }
+      redeemPoints(reward.points_required);
+      setMyCoupons((prev) => [newSavedCoupon, ...prev]);
+      void syncPointsWithDatabase();
 
       showToast(
         isAr
-          ? `🎉 تم الاستبدال بنجاح! تم حفظ الكوبون (${generatedCode}) في محفظتك`
-          : `🎉 Reward saved to your wallet: (${generatedCode})!`,
+          ? `🎉 تم الاستبدال بنجاح! تم حفظ الكوبون (${newSavedCoupon.code}) في محفظتك`
+          : `🎉 Reward saved to your wallet: (${newSavedCoupon.code})!`,
         "success"
       );
 
       setActiveTab("my_coupons");
-    } catch (err) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "";
       console.error("Error redeeming loyalty reward:", err);
-      showToast(isAr ? "تعذر الاستبدال حالياً، يرجى المحاولة لاحقاً" : "Failed to redeem reward", "error");
+      showToast(
+        msg || (isAr ? "تعذر الاستبدال حالياً، يرجى المحاولة لاحقاً" : "Failed to redeem reward"),
+        "error"
+      );
     } finally {
       setRedeemingId(null);
     }

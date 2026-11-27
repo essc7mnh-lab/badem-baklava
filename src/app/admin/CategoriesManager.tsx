@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import { Plus, Trash2, Edit3, Upload, Loader2, Check, Wand2, ArrowUp, ArrowDown } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 import { translateToGourmetEnglish, generateCleanSlug } from "@/lib/gourmetTranslator";
 
 export interface CategoryItem {
@@ -53,8 +52,8 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
     setUploadingImage(true);
     try {
       const file = files[0];
-      if (file.size > 8 * 1024 * 1024) {
-        alert(`الملف ${file.name} كبير جداً، يرجى اختيار صور أقل من 8 ميجابايت`);
+      if (file.size > 5 * 1024 * 1024) {
+        alert(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`);
         return;
       }
 
@@ -91,12 +90,22 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
       };
 
       if (editingCatId) {
-        const { error } = await supabase.from("categories").update(payload).eq("id", editingCatId);
-        if (error) throw error;
+        const res = await fetch("/api/admin/categories", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editingCatId, payload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
         alert("تم تحديث بيانات القسم بنجاح! ✏️");
       } else {
-        const { error } = await supabase.from("categories").insert([payload]);
-        if (error) throw error;
+        const res = await fetch("/api/admin/categories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الإضافة");
         alert("تمت إضافة القسم بنجاح! 🎉");
       }
 
@@ -114,8 +123,11 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
   const handleDeleteCategory = async (id: string) => {
     if (confirm("هل أنت متأكد من الحذف النهائي لهذا القسم؟")) {
       try {
-        const { error } = await supabase.from("categories").delete().eq("id", id);
-        if (error) throw error;
+        const res = await fetch(`/api/admin/categories?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
@@ -143,10 +155,17 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
         : targetOrder;
       const newTargetOrder = currentOrder;
 
-      await Promise.all([
-        supabase.from("categories").update({ sort_order: newCurrentOrder }).eq("id", currentCat.id),
-        supabase.from("categories").update({ sort_order: newTargetOrder }).eq("id", targetCat.id),
-      ]);
+      const res = await fetch("/api/admin/categories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          swap: [
+            { id: currentCat.id, sort_order: newCurrentOrder },
+            { id: targetCat.id, sort_order: newTargetOrder },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error("فشل تعديل الترتيب");
 
       await fetchData();
     } catch (err) {

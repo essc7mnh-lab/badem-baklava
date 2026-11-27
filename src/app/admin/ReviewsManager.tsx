@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Trash2,
   Star,
@@ -16,9 +16,10 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
-  MessageCircle
+  MessageCircle,
+  ChevronRight,
+  ChevronLeft
 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 
 export interface Review {
   id: string;
@@ -31,15 +32,31 @@ export interface Review {
   is_approved?: boolean;
 }
 
+const REVIEWS_PAGE_SIZE = 20;
+
 export const ReviewsManager: React.FC = () => {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalFiltered, setTotalFiltered] = useState(0);
+  const [totalAllReviews, setTotalAllReviews] = useState(0);
+  const [averageRating, setAverageRating] = useState("5.0");
   const [feedbackMessage, setFeedbackMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
   // أدوات البحث والفلترة
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedRatingFilter, setSelectedRatingFilter] = useState<number | "all">("all");
   const [approvalFilter, setApprovalFilter] = useState<"all" | "approved" | "pending">("all");
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
 
   // حالات نافذة التعديل
   const [editingReview, setEditingReview] = useState<Review | null>(null);
@@ -53,24 +70,32 @@ export const ReviewsManager: React.FC = () => {
     setTimeout(() => setFeedbackMessage(null), 4000);
   };
 
-  // 1. دالة موحدة لجلب وتحديث التعليقات
+  // 1. دالة موحدة لجلب وتحديث التعليقات عبر API الإدارة المحمي مع Pagination
   const fetchReviews = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("reviews")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (error) throw error;
-      if (data) setReviews(data);
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(REVIEWS_PAGE_SIZE),
+        rating: String(selectedRatingFilter),
+        approval: approvalFilter,
+        search: debouncedSearch,
+      });
+      const res = await fetch(`/api/admin/reviews?${params.toString()}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load reviews");
+      const data = await res.json();
+      if (Array.isArray(data.reviews)) setReviews(data.reviews);
+      setTotalFiltered(Number(data.total) || 0);
+      setTotalAllReviews(Number(data.totalAllReviews) || 0);
+      setTotalPages(Math.max(1, Number(data.totalPages) || 1));
+      if (data.averageRating) setAverageRating(String(data.averageRating));
     } catch (err) {
       console.error("Error fetching reviews:", err);
       showNotice("تعذر تحميل التعليقات من قاعدة البيانات", true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, selectedRatingFilter, approvalFilter, debouncedSearch]);
 
   // 2. الجلب التلقائي عند التحميل
 
@@ -99,12 +124,13 @@ export const ReviewsManager: React.FC = () => {
     );
 
     try {
-      const { error } = await supabase
-        .from("reviews")
-        .update({ is_approved: newStatus })
-        .eq("id", review.id);
-
-      if (error) throw error;
+      const res = await fetch("/api/admin/reviews", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: review.id, is_approved: newStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل التحديث");
       showNotice(newStatus ? "تم اعتماد التقييم وظهوره في المتجر 🟢" : "تم إخفاء التقييم من المتجر 🔴");
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : "فشل التحديث";
@@ -118,8 +144,11 @@ export const ReviewsManager: React.FC = () => {
     if (!window.confirm("هل أنت متأكد من حذف هذا التعليق نهائياً؟")) return;
 
     try {
-      const { error } = await supabase.from("reviews").delete().eq("id", id);
-      if (error) throw error;
+      const res = await fetch(`/api/admin/reviews?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل الحذف");
       setReviews((prev) => prev.filter((r) => r.id !== id));
       showNotice("تم حذف التعليق بنجاح ✅");
     } catch (err: unknown) {
@@ -141,15 +170,17 @@ export const ReviewsManager: React.FC = () => {
 
     setSavingEdit(true);
     try {
-      const { error } = await supabase
-        .from("reviews")
-        .update({
+      const res = await fetch("/api/admin/reviews", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingReview.id,
           comment: editComment.trim(),
           rating: editRating,
-        })
-        .eq("id", editingReview.id);
-
-      if (error) throw error;
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "فشل التعديل");
 
       setReviews((prev) =>
         prev.map((r) =>
@@ -182,38 +213,10 @@ export const ReviewsManager: React.FC = () => {
       : cleanPhone;
 
     const message = `مرحباً أستاذ ${rev.customer_name || ""}، نشكرك لتقييمك متجر بادَم للبقلاوة الفاخرة ✨ نسعد دائماً برأيك ونتطلع لخدمتك بأعلى معايير الضيافة الملكية.`;
-    window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`, "_blank");
+    window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 
-  // حساب متوسط التقييم الإجمالي
-  const averageRating = useMemo(() => {
-    if (reviews.length === 0) return "5.0";
-    const sum = reviews.reduce((acc, r) => acc + (Number(r.rating) || 5), 0);
-    return (sum / reviews.length).toFixed(1);
-  }, [reviews]);
-
-  // تصفية التعليقات بحسب البحث والتقييم وحالة الاعتماد
-  const filteredReviews = useMemo(() => {
-    return reviews.filter((rev) => {
-      const query = searchQuery.toLowerCase().trim();
-      const matchQuery =
-        !query ||
-        (rev.customer_name || "").toLowerCase().includes(query) ||
-        (rev.customer_phone || rev.phone || "").includes(query) ||
-        (rev.comment || "").toLowerCase().includes(query);
-
-      const matchRating =
-        selectedRatingFilter === "all" || Number(rev.rating) === selectedRatingFilter;
-
-      const isApproved = rev.is_approved ?? true;
-      const matchApproval =
-        approvalFilter === "all" ||
-        (approvalFilter === "approved" && isApproved) ||
-        (approvalFilter === "pending" && !isApproved);
-
-      return matchQuery && matchRating && matchApproval;
-    });
-  }, [reviews, searchQuery, selectedRatingFilter, approvalFilter]);
+  const filteredReviews = reviews;
 
   return (
     <div className="bg-white p-6 rounded-3xl border border-stone-200/90 shadow-2xs space-y-5 select-none relative">
@@ -248,7 +251,7 @@ export const ReviewsManager: React.FC = () => {
             <span>تحديث</span>
           </button>
           <span className="text-xs bg-[#FAF5ED] text-[#4A0E17] font-black px-3.5 py-1.5 rounded-2xl border border-stone-200/80 font-mono">
-            {filteredReviews.length} من {reviews.length} تقييم
+            {totalFiltered} من {totalAllReviews} تقييم
           </span>
         </div>
       </div>
@@ -288,7 +291,7 @@ export const ReviewsManager: React.FC = () => {
         <div className="flex items-center gap-1 bg-[#FAF5ED] p-1 rounded-2xl border border-stone-200 shrink-0 text-xs">
           <button
             type="button"
-            onClick={() => setApprovalFilter("all")}
+            onClick={() => { setApprovalFilter("all"); setPage(1); }}
             className={`px-2.5 py-1.5 rounded-xl font-bold transition cursor-pointer ${
               approvalFilter === "all" ? "bg-[#4A0E17] text-white shadow-xs" : "text-stone-600"
             }`}
@@ -297,7 +300,7 @@ export const ReviewsManager: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setApprovalFilter("approved")}
+            onClick={() => { setApprovalFilter("approved"); setPage(1); }}
             className={`px-2.5 py-1.5 rounded-xl font-bold transition cursor-pointer ${
               approvalFilter === "approved" ? "bg-emerald-700 text-white shadow-xs" : "text-stone-600"
             }`}
@@ -306,7 +309,7 @@ export const ReviewsManager: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setApprovalFilter("pending")}
+            onClick={() => { setApprovalFilter("pending"); setPage(1); }}
             className={`px-2.5 py-1.5 rounded-xl font-bold transition cursor-pointer ${
               approvalFilter === "pending" ? "bg-amber-700 text-white shadow-xs" : "text-stone-600"
             }`}
@@ -319,7 +322,7 @@ export const ReviewsManager: React.FC = () => {
         <div className="flex items-center gap-1 bg-[#FAF5ED] p-1 rounded-2xl border border-stone-200 shrink-0 overflow-x-auto">
           <button
             type="button"
-            onClick={() => setSelectedRatingFilter("all")}
+            onClick={() => { setSelectedRatingFilter("all"); setPage(1); }}
             className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
               selectedRatingFilter === "all" ? "bg-[#4A0E17] text-[#E5C058] shadow-xs" : "text-stone-600"
             }`}
@@ -330,7 +333,7 @@ export const ReviewsManager: React.FC = () => {
             <button
               key={stars}
               type="button"
-              onClick={() => setSelectedRatingFilter(stars)}
+              onClick={() => { setSelectedRatingFilter(stars); setPage(1); }}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center gap-0.5 ${
                 selectedRatingFilter === stars ? "bg-[#4A0E17] text-[#E5C058] shadow-xs" : "text-stone-600"
               }`}
@@ -461,6 +464,36 @@ export const ReviewsManager: React.FC = () => {
               </div>
             );
           })}
+
+          {totalPages > 1 && (
+            <div className="bg-[#FAF5ED] p-3 rounded-2xl border border-stone-200/80 flex items-center justify-between text-xs font-bold mt-2">
+              <span className="text-stone-500">
+                صفحة <strong className="text-[#4A0E17] font-mono">{page}</strong> من{" "}
+                <strong className="text-[#4A0E17] font-mono">{totalPages}</strong> (إجمالي{" "}
+                <strong className="font-mono">{totalFiltered}</strong> تقييم)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-[#4A0E17] hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                  <span>السابق</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-3 py-1.5 rounded-xl bg-[#4A0E17] text-white hover:bg-[#36070E] disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 cursor-pointer transition"
+                >
+                  <span>التالي</span>
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

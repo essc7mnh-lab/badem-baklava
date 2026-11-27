@@ -47,8 +47,6 @@ export const metadata: Metadata = {
     "حلويات تركية الرياض",
     "حلويات شارع التخصصي",
     "بقلاوة فاخرة السعودية",
-    "بقلاوة بادم",
-    "BADEM BAKLAVA",
     "بقلاوة فستق عنتابي",
     "متجر حلا الرياض",
     "طلب بقلاوة اونلاين",
@@ -56,13 +54,17 @@ export const metadata: Metadata = {
     "بوكس بقلاوة مشكل",
     "توصيل بقلاوة الرياض"
   ],
-  alternates: {
-    canonical: "https://www.bademsa.com",
+  icons: {
+    icon: [
+      { url: "/icon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
   },
   openGraph: {
     title: "متجر بادم | للبقلاوة التركية الفاخرة",
     description: "أصالة البقلاوة التركية الفاخرة بالفستق العنتابي الأصلي والسمن البلدي النقي.",
-    url: "https://www.bademsa.com",
+    url: "https://www.bademsa.com/",
     siteName: "متجر بادم",
     locale: "ar_SA",
     type: "website",
@@ -93,68 +95,9 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // 🌟 سكيما WebSite الرسمية لإجبار محرك البحث على عرض "متجر بادم" كاسم أساسي
-  const siteNameSchema = {
-    "@context": "https://schema.org",
-    "@type": "WebSite",
-    "@id": "https://www.bademsa.com/#website",
-    "url": "https://www.bademsa.com",
-    "name": "متجر بادم",
-    "alternateName": [
-      "بادم",
-      "بادَم",
-      "متجر بادَم",
-      "بقلاوة بادم",
-      "BADEM",
-      "BADEM BAKLAVA"
-    ]
-  };
-
-  // 🌟 سكيما النشاط التجاري والفرع
-  const storeSchema = {
-    "@context": "https://schema.org",
-    "@type": "Bakery",
-    "@id": "https://www.bademsa.com/#store",
-    "name": "متجر بادم للبقلاوة الفاخرة",
-    "url": "https://www.bademsa.com",
-    "telephone": "+966592320106",
-    "priceRange": "$$",
-    "address": {
-      "@type": "PostalAddress",
-      "streetAddress": "شارع التخصصي، حي المحمدية",
-      "addressLocality": "الرياض",
-      "addressRegion": "منطقة الرياض",
-      "addressCountry": "SA"
-    },
-    "geo": {
-      "@type": "GeoCoordinates",
-      "latitude": 24.7136,
-      "longitude": 46.6753
-    },
-    "aggregateRating": {
-      "@type": "AggregateRating",
-      "ratingValue": "4.9",
-      "reviewCount": "128"
-    }
-  };
-
   return (
     <html lang="ar" dir="rtl" className={`${tajawal.variable} ${playfair.variable}`}>
       <body className="antialiased min-h-screen bg-[#F4ECE1] text-[#2D2321]">
-        {/* حقن السكيما داخل body متوافق مع معمارية Next.js App Router */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(siteNameSchema),
-          }}
-        />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(storeSchema),
-          }}
-        />
-
         <ToastProvider>
           <LanguageProvider>
             <UserProvider>

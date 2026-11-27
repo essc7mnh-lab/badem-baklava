@@ -10,7 +10,6 @@ import React, {
   useRef,
 } from "react";
 import { CartItem } from "@/types";
-import { supabase } from "@/lib/supabase/supabase";
 
 export interface FlyingItem {
   id: string;
@@ -60,13 +59,14 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   const [couponMinAmount, setCouponMinAmount] = useState<number | null>(null);
   const [rawCouponMessage, setRawCouponMessage] = useState<{ text: string; isError: boolean } | null>(null);
 
-  // مؤقتات الحركات لمنع تسرب الذاكرة
-  const animationTimers = useRef<NodeJS.Timeout[]>([]);
+  // مؤقتات الحركات لمنع تسرب الذاكرة (Set يتم تنظيفه تلقائياً بعد انتهاء كل مؤقت)
+  const animationTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   useEffect(() => {
     const timers = animationTimers.current;
     return () => {
-      timers.forEach(clearTimeout);
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
     };
   }, []);
 
@@ -193,23 +193,25 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     setFlyingItems((prev) => [...prev, newFlyingItem]);
 
     const flyTimer = setTimeout(() => {
+      animationTimers.current.delete(flyTimer);
       setFlyingItems((prev) => prev.filter((i) => i.id !== newFlyingItem.id));
       setIsCartBouncing(true);
 
       const bounceTimer = setTimeout(() => {
+        animationTimers.current.delete(bounceTimer);
         setIsCartBouncing(false);
       }, 350);
 
-      animationTimers.current.push(bounceTimer);
+      animationTimers.current.add(bounceTimer);
     }, 430);
 
-    animationTimers.current.push(flyTimer);
+    animationTimers.current.add(flyTimer);
   }, []);
 
   // إضافة صنف للسلة بذكاء وحماية سقف الكميات
   const addToCart = useCallback(
     (newItem: Omit<CartItem, "quantity">, clickEvent?: React.MouseEvent) => {
-      triggerFlyAnimation(newItem.image || "/hero-baklava.png", clickEvent);
+      triggerFlyAnimation(newItem.image || "/placeholder-baklava.svg", clickEvent);
 
       setCart((prevCart) => {
         const existingIndex = prevCart.findIndex(
@@ -282,7 +284,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     setRawCouponMessage(null);
   }, []);
 
-  // فحص وتطبيق الكوبون
+  // فحص وتطبيق الكوبون عبر السيرفر (بدون كشف جدول coupons للمتصفح)
   const applyCoupon = useCallback(
     async (code: string) => {
       const cleanCode = code.trim().toUpperCase();
@@ -291,57 +293,29 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
       setCouponCode(cleanCode);
 
       try {
-        const { data, error } = await supabase
-          .from("coupons")
-          .select("*")
-          .eq("code", cleanCode)
-          .maybeSingle();
+        const res = await fetch("/api/coupons/validate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code: cleanCode, subtotal }),
+        });
 
-        if (error || !data || data.is_active === false) {
-          setRawDiscountPercent(0);
-          setCouponMinAmount(null);
-          setRawCouponMessage({
-            text: "كود الخصم غير صالح أو تم إيقافه ❌",
-            isError: true,
-          });
-          return;
-        }
+        const data = await res.json();
 
-        if (data.expires_at && new Date(data.expires_at) < new Date()) {
+        if (!res.ok || !data.valid) {
           setRawDiscountPercent(0);
-          setCouponMinAmount(null);
+          setCouponMinAmount(data.min_order_amount ? Number(data.min_order_amount) : null);
           setRawCouponMessage({
-            text: "عذراً، انتهت صلاحية هذا الكود الترويجي ⏳",
-            isError: true,
-          });
-          return;
-        }
-
-        if (data.max_uses && (data.used_count || 0) >= data.max_uses) {
-          setRawDiscountPercent(0);
-          setCouponMinAmount(null);
-          setRawCouponMessage({
-            text: "عذراً، وصل هذا الكوبون للحد الأقصى من الاستخدام 🚫",
+            text: data.message || "كود الخصم غير صالح أو تم إيقافه ❌",
             isError: true,
           });
           return;
         }
 
         const minOrder = Number(data.min_order_amount) || 0;
-        if (minOrder > 0 && subtotal < minOrder) {
-          setRawDiscountPercent(0);
-          setCouponMinAmount(minOrder);
-          setRawCouponMessage({
-            text: `الحد الأدنى لتفعيل هذا الكود هو ${minOrder} ر.س (سلتك الحالية: ${subtotal.toFixed(2)} ر.س)`,
-            isError: true,
-          });
-          return;
-        }
-
         setCouponMinAmount(minOrder > 0 ? minOrder : null);
         setRawDiscountPercent(Number(data.discount_percent) || 0);
         setRawCouponMessage({
-          text: `✨ تم تطبيق خصم ${data.discount_percent}% بنجاح!`,
+          text: data.message || `✨ تم تطبيق خصم ${data.discount_percent}% بنجاح!`,
           isError: false,
         });
       } catch (err) {

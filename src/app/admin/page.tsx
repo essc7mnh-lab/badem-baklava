@@ -4,9 +4,8 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { 
   ShoppingBag, Layers, Package, ImageIcon, Tag, 
-  Medal, PackagePlus, MessageSquare, RefreshCw, LogOut, Volume2, Loader2 
+  Medal, PackagePlus, MessageSquare, RefreshCw, LogOut, Volume2, Loader2, KeyRound, X, CheckCircle2, AlertTriangle
 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 
 // المكونات الفرعية المستقلة
 import { OrdersManager, type AdminOrder } from "./OrdersManager";
@@ -34,24 +33,44 @@ export default function AdminDashboard() {
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [banners, setBanners] = useState<BannerItem[]>([]);
   const [coupons, setCoupons] = useState<CouponItem[]>([]);
-  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [ordersTotalCount, setOrdersTotalCount] = useState<number>(0);
+  const [ordersRefreshKey, setOrdersRefreshKey] = useState<number>(0);
   const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyRewardItem[]>([]);
   const [pointsPerSar, setPointsPerSar] = useState<number>(10);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
-// 🛡️ فحص صلاحية الدخول: إذا لم يكن مسجل الدخول، التحويل الفوري لصفحة /login
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const isAuth = typeof window !== "undefined" && sessionStorage.getItem("badem_admin_auth") === "true";
-      if (!isAuth) {
-        router.replace("/login");
-      } else {
-        setIsAuthenticated(true);
-        setIsCheckingAuth(false);
-      }
-    }, 0);
+  // نافذة تغيير كلمة مرور الإدارة
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 
-    return () => clearTimeout(timer);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+
+  // 🛡️ فحص صلاحية الجلسة عبر السيرفر (كوكي موقّع HttpOnly)
+  useEffect(() => {
+    let isMounted = true;
+    const checkSession = async () => {
+      try {
+        const res = await fetch("/api/admin/session", { cache: "no-store" });
+        if (!res.ok) {
+          if (isMounted) router.replace("/login");
+          return;
+        }
+        if (isMounted) {
+          setIsAuthenticated(true);
+          setIsCheckingAuth(false);
+        }
+      } catch {
+        if (isMounted) router.replace("/login");
+      }
+    };
+    void checkSession();
+    return () => {
+      isMounted = false;
+    };
   }, [router]);
 
   // نغمة التنبيه للطلبات الجديدة
@@ -88,60 +107,130 @@ export default function AdminDashboard() {
     }
   }, []);
 
-  // جلب البيانات من Supabase
+  // جلب البيانات من السيرفر عبر API الإدارة المحمي
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const [catRes, prodRes, banRes, coupRes, ordRes, loyRes, setRes] = await Promise.all([
-        supabase.from("categories").select("*").order("sort_order", { ascending: true }),
-        supabase.from("products").select("*").order("created_at", { ascending: false }),
-        supabase.from("banners").select("*").order("created_at", { ascending: false }),
-        supabase.from("coupons").select("*").order("created_at", { ascending: false }),
-        supabase.from("orders").select("*").order("created_at", { ascending: false }),
-        supabase.from("loyalty_rewards").select("*").order("points_required", { ascending: true }),
-        supabase.from("store_settings").select("*").eq("id", "loyalty").maybeSingle(),
-      ]);
+      const res = await fetch("/api/admin/dashboard", { cache: "no-store" });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (!res.ok) throw new Error("Failed to load dashboard");
 
-      if (catRes.data) setCategories(catRes.data as CategoryItem[]);
-      if (prodRes.data) setProducts(prodRes.data as ProductItem[]);
-      if (banRes.data) setBanners(banRes.data as BannerItem[]);
-      if (coupRes.data) setCoupons(coupRes.data as CouponItem[]);
-      if (ordRes.data) setOrders(ordRes.data as AdminOrder[]);
-      if (loyRes.data) setLoyaltyRewards(loyRes.data as LoyaltyRewardItem[]);
-      if (setRes.data?.points_per_sar) setPointsPerSar(Number(setRes.data.points_per_sar));
-
+      const data = await res.json();
+      if (Array.isArray(data.categories)) setCategories(data.categories as CategoryItem[]);
+      if (Array.isArray(data.products)) setProducts(data.products as ProductItem[]);
+      if (Array.isArray(data.banners)) setBanners(data.banners as BannerItem[]);
+      if (Array.isArray(data.coupons)) setCoupons(data.coupons as CouponItem[]);
+      if (typeof data.ordersTotalCount === "number") {
+        setOrdersTotalCount(data.ordersTotalCount);
+      }
+      if (Array.isArray(data.loyaltyRewards)) setLoyaltyRewards(data.loyaltyRewards as LoyaltyRewardItem[]);
+      if (data.pointsPerSar) setPointsPerSar(Number(data.pointsPerSar));
+      setOrdersRefreshKey((k) => k + 1);
     } catch (e) {
       console.error("Error fetching admin data:", e);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
-  // الربط اللحظي للطلبات والتحديث الأولي
+  // التحديث الأولي وفحص الطلبات الجديدة دورياً عبر الصفحة الأولى من API الإدارة المحمي
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    const timer = setTimeout(() => {
-      void fetchData();
-    }, 0);
+    void fetchData();
 
-    const channel = supabase
-      .channel("realtime-admin-orders")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "orders" }, (payload) => {
-        setOrders((prev) => [payload.new as AdminOrder, ...prev]);
-        playLuxuryOrderAlert();
-      })
-      .subscribe();
+    const pollInterval = setInterval(async () => {
+      try {
+        const res = await fetch("/api/admin/orders?page=1&pageSize=10", { cache: "no-store" });
+        if (res.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        if (typeof data.totalAllOrders === "number") {
+          setOrdersTotalCount(data.totalAllOrders);
+        }
+        if (Array.isArray(data.orders)) {
+          const latestOrders = data.orders as AdminOrder[];
+          const hasNewOrder =
+            knownOrderIdsRef.current.size > 0 &&
+            latestOrders.some((o) => !knownOrderIdsRef.current.has(o.id));
+          latestOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
+          if (hasNewOrder) {
+            setOrdersRefreshKey((k) => k + 1);
+            playLuxuryOrderAlert();
+          }
+        }
+      } catch {
+        // تجاوز صامت
+      }
+    }, 25000);
 
     return () => {
-      clearTimeout(timer);
-      void supabase.removeChannel(channel);
+      clearInterval(pollInterval);
     };
-  }, [isAuthenticated, fetchData, playLuxuryOrderAlert]);
+  }, [isAuthenticated, fetchData, playLuxuryOrderAlert, router]);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem("badem_admin_auth");
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/admin/logout", { method: "POST" });
+    } catch {
+      // تجاوز صامت
+    }
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("badem_admin_auth");
+    }
     router.replace("/login");
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordFeedback(null);
+
+    if (newPassword.trim().length < 8) {
+      setPasswordFeedback({ text: "يجب أن لا تقل كلمة المرور الجديدة عن 8 أحرف.", isError: true });
+      return;
+    }
+    if (newPassword.trim() !== confirmPassword.trim()) {
+      setPasswordFeedback({ text: "كلمة المرور الجديدة وتأكيدها غير متطابقتين.", isError: true });
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      const res = await fetch("/api/admin/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: currentPassword.trim(),
+          newPassword: newPassword.trim(),
+          confirmPassword: confirmPassword.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { success?: boolean; message?: string; error?: string };
+
+      if (!res.ok || !data.success) {
+        setPasswordFeedback({ text: data.error || "تعذر تغيير كلمة المرور.", isError: true });
+        return;
+      }
+
+      setPasswordFeedback({ text: data.message || "تم تغيير كلمة المرور بنجاح ✅", isError: false });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setTimeout(() => {
+        setIsPasswordModalOpen(false);
+        setPasswordFeedback(null);
+      }, 1500);
+    } catch {
+      setPasswordFeedback({ text: "حدث خطأ غير متوقع أثناء الاتصال بالسيرفر.", isError: true });
+    } finally {
+      setIsChangingPassword(false);
+    }
   };
 
   if (isCheckingAuth) {
@@ -182,6 +271,21 @@ export default function AdminDashboard() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                setPasswordFeedback(null);
+                setCurrentPassword("");
+                setNewPassword("");
+                setConfirmPassword("");
+                setIsPasswordModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 bg-white/10 text-[#E5C058] px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer hover:bg-white/20 active:scale-95 transition"
+              title="تغيير كلمة مرور الإدارة"
+            >
+              <KeyRound className="w-4 h-4" />
+              <span className="hidden sm:inline">كلمة المرور</span>
+            </button>
+            <button
+              type="button"
               onClick={handleLogout}
               className="flex items-center gap-1.5 bg-rose-600 text-white px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer hover:bg-rose-700 active:scale-95 transition"
             >
@@ -194,7 +298,7 @@ export default function AdminDashboard() {
         {/* أزرار التبويبات المنظمة */}
         <div className="flex gap-2 border-b border-stone-200 pb-2 overflow-x-auto no-scrollbar">
           {[
-            { id: "orders" as const, label: `الطلبات (${orders.length})`, icon: ShoppingBag },
+            { id: "orders" as const, label: `الطلبات (${ordersTotalCount})`, icon: ShoppingBag },
             { id: "customers" as const, label: "العملاء والمشتركون (VIP)", icon: Users },
             { id: "categories" as const, label: `الأقسام (${categories.length})`, icon: Layers },
             { id: "products" as const, label: `المنتجات (${products.length})`, icon: Package },
@@ -227,15 +331,16 @@ export default function AdminDashboard() {
         <main>
           {activeTab === "orders" && (
             <OrdersManager 
-              orders={orders} 
               productsCount={products.length} 
               couponsCount={coupons.length} 
+              refreshKey={ordersRefreshKey}
+              onTotalCountChange={setOrdersTotalCount}
               fetchData={fetchData} 
             />
           )}
 {/* 👈 أضف هذا التبويب الجديد */}
   {activeTab === "customers" && (
-    <CustomersManager orders={orders} />
+    <CustomersManager />
   )}
 
           {activeTab === "categories" && (
@@ -292,6 +397,117 @@ export default function AdminDashboard() {
         </main>
 
       </div>
+
+      {/* 🔐 نافذة تغيير كلمة مرور الإدارة */}
+      {isPasswordModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setIsPasswordModalOpen(false)}
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-3xl p-6 shadow-2xl border border-[#4A0E17]/20 space-y-4 text-[#2D2321]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-2xl bg-[#4A0E17] text-[#E5C058] flex items-center justify-center">
+                  <KeyRound className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-[#4A0E17]">تغيير كلمة مرور الإدارة</h3>
+                  <p className="text-[10px] text-stone-400">تشفير آمن بـ scrypt وتحديث فوري في قاعدة البيانات</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPasswordModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 flex items-center justify-center cursor-pointer transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleChangePassword} className="space-y-3 text-right">
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">كلمة المرور الحالية:</label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-hidden focus:border-[#4A0E17]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">كلمة المرور الجديدة (8 أحرف على الأقل):</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-hidden focus:border-[#4A0E17]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-700 mb-1">تأكيد كلمة المرور الجديدة:</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl px-3.5 py-2.5 text-xs font-bold focus:outline-hidden focus:border-[#4A0E17]"
+                />
+              </div>
+
+              {passwordFeedback && (
+                <div
+                  className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 border ${
+                    passwordFeedback.isError
+                      ? "bg-rose-50 border-rose-200 text-rose-800"
+                      : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                  }`}
+                >
+                  {passwordFeedback.isError ? (
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  )}
+                  <span>{passwordFeedback.text}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setIsPasswordModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 text-xs font-bold cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={isChangingPassword}
+                  className="px-5 py-2 rounded-xl bg-[#4A0E17] hover:bg-[#36070E] text-white text-xs font-black shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isChangingPassword ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <KeyRound className="w-3.5 h-3.5 text-[#E5C058]" />
+                  )}
+                  <span>{isChangingPassword ? "جاري الحفظ..." : "حفظ كلمة المرور"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -52,7 +52,7 @@ const SingleFlyingItem: React.FC<{ item: FlyingItemData }> = ({ item }) => {
       {/* إطار العنصر الملكي مع الهالة الذهبية */}
       <div className="relative w-full h-full rounded-full overflow-hidden shadow-2xl border-2 border-[#E5C058] bg-[#4A0E17] ring-2 ring-[#C59B27]/40 flex items-center justify-center">
         <Image
-          src={item.image || "/hero-baklava.png"}
+          src={item.image || "/placeholder-baklava.svg"}
           alt="Flying Sweet"
           fill
           sizes="44px"

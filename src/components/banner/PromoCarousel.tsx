@@ -19,14 +19,18 @@ export interface BannerItem {
 }
 
 interface PromoCarouselProps {
+  initialBanners?: BannerItem[];
   onSelectCategory?: (categorySlug: string) => void;
 }
 
-export const PromoCarousel: React.FC<PromoCarouselProps> = ({ onSelectCategory }) => {
+export const PromoCarousel: React.FC<PromoCarouselProps> = ({
+  initialBanners,
+  onSelectCategory,
+}) => {
   const { language } = useLanguage();
   const isAr = language === "ar";
 
-  const [banners, setBanners] = useState<BannerItem[]>([]);
+  const [banners, setBanners] = useState<BannerItem[]>(initialBanners ?? []);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // مراجع تتبع حركة اللمس والسحب لمنع التداخل مع النقر العادي
@@ -37,6 +41,9 @@ export const PromoCarousel: React.FC<PromoCarouselProps> = ({ onSelectCategory }
   const hasSwiped = useRef<boolean>(false);
 
   useEffect(() => {
+    // إذا تم تمرير البانرات من السيرفر (ISR)، لا داعي لاستعلام إضافي من المتصفح
+    if (initialBanners !== undefined) return;
+
     let isMounted = true;
 
     const fetchBanners = async () => {
@@ -66,7 +73,7 @@ export const PromoCarousel: React.FC<PromoCarouselProps> = ({ onSelectCategory }
       isMounted = false;
       clearTimeout(timer);
     };
-  }, []);
+  }, [initialBanners]);
 
   // تشغيل التبديل التلقائي مع إعادة ضبط المؤقت عند كل سحب يدوي
   useEffect(() => {

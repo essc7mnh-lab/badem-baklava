@@ -75,7 +75,18 @@ export interface Coupon {
   is_active: boolean;
 }
 
-// 8. نوع الطلب والفاتورة
+// 8. نوع صنف الطلب والطلب والفاتورة
+export interface OrderItem {
+  id?: string | number;
+  title: string;
+  price: number;
+  quantity: number;
+  portion?: string;
+  portionNote?: string;
+  image?: string;
+  is_custom_box?: boolean;
+}
+
 export interface Order {
   id: string;
   customer_name: string;
@@ -87,7 +98,7 @@ export interface Order {
   is_gift?: boolean;
   recipient_name?: string;
   gift_message?: string;
-  items: any[];
+  items: OrderItem[];
   subtotal: number;
   discount_amount?: number;
   delivery_fee?: number;

@@ -1,12 +1,10 @@
 "use client";
 
 import React from "react";
-import Image from "next/image"; // 🌟 تم إضافة استيراد Image
 import { Phone, MapPin, Clock, Sparkles, ArrowUpRight } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
-// 🌐 ضع رابط موقع وكالتكم أو حسابكم هنا:
-const AGENCY_URL = "https://nt-media-agency-xoo4.vercel.app"; 
+const STORE_URL = "https://www.bademsa.com"; 
 
 const InstagramIcon = ({ className = "w-4 h-4" }: { className?: string }) => (
   <svg
@@ -207,12 +205,12 @@ export const Footer: React.FC = () => {
             </p>
           </div>
 
-          {/* 🌟 كبسولة التطوير الملكية المختصرة */}
+          {/* 🌟 كبسولة الهوية الرسمية */}
           <a
-            href={AGENCY_URL}
+            href={STORE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            title="HM Digital Solutions"
+            title="BADEM BAKLAVA"
             className="group relative inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 hover:border-[#E5C058]/45 backdrop-blur-xl shadow-xs hover:shadow-[0_0_15px_rgba(229,192,88,0.18)] active:scale-95 transition-all duration-300 cursor-pointer overflow-hidden"
           >
             {/* انعكاس ذهبي انسيابي خفيف عند التمرير */}
@@ -226,15 +224,15 @@ export const Footer: React.FC = () => {
 
             {/* كلمة مختصرة وراقية */}
             <span className="text-[10px] font-medium text-stone-300 group-hover:text-stone-200 transition-colors">
-              {isAr ? "تطوير" : "Built by"}
+              {isAr ? "متجر بادم" : "Official Store"}
             </span>
 
             <span className="text-white/20 text-[10px]">•</span>
 
-            {/* الاسم مختصر ومندمج مع درجات عاج وأوف وايت المتجر */}
+            {/* الاسم الرسمي للمتجر */}
             <div dir="ltr" className="flex items-center gap-1 text-[11px] font-bold">
               <span className="text-[#FAF5ED] group-hover:text-[#E5C058] transition-colors font-mono tracking-tight">
-                MY BRAND
+                BADEM BAKLAVA
               </span>
               <ArrowUpRight className="w-3 h-3 text-[#C59B27] group-hover:text-[#E5C058] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform duration-300" />
             </div>

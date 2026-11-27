@@ -5,7 +5,6 @@ import {
   Plus, Trash2, Edit3, ShieldCheck, DollarSign, Users, 
   Calendar, CheckCircle2, Clock, Check, Loader2, Bell, Sparkles, Tag, Eye
 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 
 export interface CouponItem {
   id: string;
@@ -67,12 +66,22 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
       };
 
       if (editingCouponId) {
-        const { error } = await supabase.from("coupons").update(payload).eq("id", editingCouponId);
-        if (error) throw error;
+        const res = await fetch("/api/admin/coupons", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editingCouponId, payload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
         alert("تم تحديث شروط الكوبون والإشعار بنجاح! ✏️");
       } else {
-        const { error } = await supabase.from("coupons").insert([payload]);
-        if (error) throw error;
+        const res = await fetch("/api/admin/coupons", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
         alert("تم تفعيل الكوبون وبثه في الإشعارات بنجاح! 🏷️");
       }
 
@@ -116,8 +125,11 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
   const handleDeleteCoupon = async (id: string) => {
     if (confirm("هل أنت متأكد من حذف هذا الكوبون نهائياً؟")) {
       try {
-        const { error } = await supabase.from("coupons").delete().eq("id", id);
-        if (error) throw error;
+        const res = await fetch(`/api/admin/coupons?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";

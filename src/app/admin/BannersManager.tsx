@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Image from "next/image";
 import { Plus, Trash2, Edit3, Upload, Loader2, Check, Wand2 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 import { translateToGourmetEnglish } from "@/lib/gourmetTranslator";
 import type { CategoryItem } from "./CategoriesManager";
 
@@ -67,8 +66,8 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
     setUploadingImage(true);
     try {
       const file = files[0];
-      if (file.size > 8 * 1024 * 1024) {
-        alert(`الملف ${file.name} كبير جداً، يرجى اختيار صور أقل من 8 ميجابايت`);
+      if (file.size > 5 * 1024 * 1024) {
+        alert(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`);
         return;
       }
 
@@ -107,12 +106,22 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
       };
 
       if (editingBannerId) {
-        const { error } = await supabase.from("banners").update(payload).eq("id", editingBannerId);
-        if (error) throw error;
+        const res = await fetch("/api/admin/banners", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: editingBannerId, payload }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
         alert("تم تحديث العرض بنجاح! ✏️");
       } else {
-        const { error } = await supabase.from("banners").insert([payload]);
-        if (error) throw error;
+        const res = await fetch("/api/admin/banners", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء النشر");
         alert("تم نشر العرض بنجاح! 🎊");
       }
 
@@ -138,8 +147,11 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
   const handleDeleteBanner = async (id: string) => {
     if (confirm("هل أنت متأكد من حذف هذا العرض؟")) {
       try {
-        const { error } = await supabase.from("banners").delete().eq("id", id);
-        if (error) throw error;
+        const res = await fetch(`/api/admin/banners?id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";

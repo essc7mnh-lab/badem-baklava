@@ -29,7 +29,7 @@ export const translations = {
   addToCart: { ar: "إضافة للسلة الفاخرة", en: "Add to Luxury Cart" },
   currency: { ar: "ر.س", en: "SAR" },
   cartTitle: { ar: "سلة المشتريات ", en: "Luxury Shopping Bag" },
-  emptyCart: { ar: "سلتكة فارغة حالياً", en: "Your shopping bag is empty" },
+  emptyCart: { ar: "سلتك فارغة حالياً", en: "Your shopping bag is empty" },
   items: { ar: "أصناف مختارة", en: "Selected items" },
   subtotal: { ar: "المجموع الفرعي", en: "Subtotal" },
   discount: { ar: "الخصم الترويجي", en: "Promo Discount" },

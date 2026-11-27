@@ -28,7 +28,6 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
 import { useUser } from "@/context/UserContext";
-import { supabase } from "@/lib/supabase/supabase";
 import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
 
 // 📱 رقم الواتساب الرسمي المعتمد للمتجر
@@ -156,9 +155,14 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
   const [isProcessing, setIsProcessing] = useState(false);
   const [couponWarning, setCouponWarning] = useState<string | null>(null);
 
-  // تتبع الطلب ورابط الواتساب
+  // تتبع الطلب ورابط الواتساب ومفتاح منع التكرار (Idempotency)
   const [orderId, setOrderId] = useState("");
   const [backupWhatsAppUrl, setBackupWhatsAppUrl] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `ord-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  );
   
   // مزامنة بيانات المستخدم وعنوانه المسجل تلقائياً
   useEffect(() => {
@@ -196,7 +200,8 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
 
         try {
           const res = await fetch(
-            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`
+            `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`,
+            { signal: AbortSignal.timeout(5000) }
           );
 
           if (res.ok) {
@@ -305,56 +310,22 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
     if (!appliedCouponCode) return true;
 
     try {
-      const { data: couponData, error } = await supabase
-        .from("coupons")
-        .select("*")
-        .eq("code", appliedCouponCode)
-        .single();
+      const res = await fetch("/api/coupons/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: appliedCouponCode,
+          subtotal,
+          phone: phoneToCheck.trim(),
+        }),
+      });
+      const data = await res.json();
 
-      if (error || !couponData || couponData.is_active === false) {
-        setCouponWarning(isAr ? "عذراً، هذا الكوبون غير صالح أو تم إيقافه ❌" : "This coupon is no longer active ❌");
-        return false;
-      }
-
-      if (couponData.expires_at && new Date(couponData.expires_at) < new Date()) {
-        setCouponWarning(isAr ? "عذراً، انتهت صلاحية هذا الكود الترويجي ⏳" : "This coupon has expired ⏳");
-        return false;
-      }
-
-      if (couponData.max_uses && (couponData.used_count || 0) >= couponData.max_uses) {
-        setCouponWarning(isAr ? "عذراً، وصل هذا الكوبون للحد الأقصى من الاستخدام 🚫" : "Coupon usage limit reached 🚫");
-        return false;
-      }
-
-      if (couponData.min_order_amount && subtotal < Number(couponData.min_order_amount)) {
+      if (!res.ok || !data.valid) {
         setCouponWarning(
-          isAr
-            ? `الحد الأدنى لتفعيل هذا الكود هو ${couponData.min_order_amount} ر.س (سلتك الحالية: ${subtotal.toFixed(2)} ر.س)`
-            : `Minimum order for this coupon is ${couponData.min_order_amount} SAR`
+          data.message || (isAr ? "عذراً، هذا الكوبون غير صالح أو تم إيقافه ❌" : "This coupon is no longer active ❌")
         );
         return false;
-      }
-
-      if (couponData.one_per_customer) {
-        const { data: previousOrders, error: orderErr } = await supabase
-          .from("orders")
-          .select("id, notes")
-          .eq("customer_phone", phoneToCheck.trim());
-
-        if (!orderErr && previousOrders) {
-          const hasUsedBefore = previousOrders.some(
-            (ord: { notes?: string }) => ord.notes && ord.notes.includes(appliedCouponCode)
-          );
-
-          if (hasUsedBefore) {
-            setCouponWarning(
-              isAr
-                ? "⚠️ تم استخدام هذا الكود الترويجي مسبقاً بهذا الرقم! الخصم مخصص لمرة واحدة فقط لكل عميل."
-                : "This coupon has already been used with this phone number ⚠️"
-            );
-            return false;
-          }
-        }
       }
 
       setCouponWarning(null);
@@ -475,6 +446,7 @@ ${payMethodTitle}
   };
 // ✅ تأكيد الطلب واستدعاء السيرفر الآمن
   const handleConfirmOrder = async () => {
+    if (isProcessing) return;
     if (deliveryMode === "delivery") {
       if (!isCityValid) {
         alert(isAr ? "عذراً، التوصيل متاح حالياً داخل مدينة الرياض فقط." : "Delivery is currently available in Riyadh only.");
@@ -493,10 +465,13 @@ ${payMethodTitle}
     setIsProcessing(true);
 
     try {
-      // 🛡️ إرسال الطلب للسيرفر للتحقق من الأسعار والكوبونات وحفظه بأمان
+      // 🛡️ إرسال الطلب للسيرفر للتحقق من الأسعار والكوبونات وحفظه بأمان مع مفتاح Idempotency
       const response = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Idempotency-Key": idempotencyKey,
+        },
         body: JSON.stringify({
           customerName,
           phone,
@@ -512,6 +487,7 @@ ${payMethodTitle}
           paymentMethod,
           appliedCouponCode,
           cart,
+          idempotencyKey,
         }),
       });
 
@@ -533,7 +509,7 @@ ${payMethodTitle}
       );
       setBackupWhatsAppUrl(waUrl);
 
-      const win = window.open(waUrl, "_blank");
+      const win = window.open(waUrl, "_blank", "noopener,noreferrer");
       if (!win) {
         window.location.assign(waUrl);
       }
@@ -571,6 +547,11 @@ ${payMethodTitle}
       }
 
       clearCart();
+      setIdempotencyKey(
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `ord-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطأ غير متوقع";
       console.error("Order processing error:", err);

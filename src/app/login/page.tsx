@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, KeyRound, User, AlertTriangle, Loader2 } from "lucide-react";
-import { supabase } from "@/lib/supabase/supabase";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -33,7 +32,23 @@ const handleAdminLogin = async (e: React.FormEvent) => {
       body: JSON.stringify({ username: cleanUser, password: cleanPass }),
     });
 
-    const data = await res.json();
+    const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string };
+
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers.get("Retry-After") || "0");
+      const mins = retryAfter > 0 ? Math.ceil(retryAfter / 60) : 15;
+      setLoginError(
+        data.error || `تم حظر تسجيل الدخول مؤقتاً بسبب كثرة المحاولات. يرجى الانتظار ${mins} دقيقة ثم المحاولة مجدداً.`
+      );
+      setIsLoggingIn(false);
+      return;
+    }
+
+    if (res.status >= 500) {
+      setLoginError(data.error || "حدث خطأ في الخادم أثناء تسجيل الدخول. تأكد من إعدادات البيئة على السيرفر.");
+      setIsLoggingIn(false);
+      return;
+    }
 
     if (!res.ok || !data.success) {
       setLoginError(data.error || "اسم المستخدم أو كلمة المرور غير صحيحة.");
@@ -41,10 +56,7 @@ const handleAdminLogin = async (e: React.FormEvent) => {
       return;
     }
 
-    // 🌟 السطر المنقذ: تخزين حالة الدخول لمطابقة فحص صفحة الإدارة
-    sessionStorage.setItem("badem_admin_auth", "true");
-
-    // الانتقال للوحة التحكم
+    // الانتقال للوحة التحكم بعد تعيين كوكي الجلسة الموقّع من السيرفر
     window.location.href = "/admin";
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "خطأ غير متوقع";
