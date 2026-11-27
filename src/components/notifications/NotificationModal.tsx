@@ -8,7 +8,6 @@ import {
   Trash2, 
   Package, 
   Coins, 
-  Sparkles, 
   Clock, 
   AlertCircle,
   ArrowLeft,
@@ -128,7 +127,7 @@ export const NotificationModal: React.FC = () => {
         };
       default:
         return {
-          icon: <Sparkles className="w-4 h-4 text-[#E5C058]" />,
+          icon: <Bell className="w-4 h-4 text-[#E5C058]" />,
           bg: "bg-[#4A0E17]/10 border-[#4A0E17]/20"
         };
     }
@@ -230,8 +229,7 @@ export const NotificationModal: React.FC = () => {
             >
               <div className="flex items-center justify-between border-b border-white/10 pb-2">
                 <span className="text-[9.5px] bg-[#E5C058]/20 text-[#E5C058] border border-[#E5C058]/35 px-2.5 py-0.5 rounded-full font-black flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" />
-                  <span>{coupon.badge_text || (isAr ? "عرض حصري ✨" : "VIP Offer")}</span>
+                  <span>{(coupon.badge_text || (isAr ? "عرض حصري" : "VIP Offer")).replace(/\u2728/g, "").trim()}</span>
                 </span>
                 <span className="text-[9px] font-mono tracking-widest text-stone-300 font-bold">
                   BADEM VIP VOUCHER
@@ -240,7 +238,7 @@ export const NotificationModal: React.FC = () => {
 
               <div className="space-y-0.5">
                 <h4 className="font-black text-sm text-white">
-                  {coupon.broadcast_title || (isAr ? "قسيمة خصم ملكية خاصة بضيافتكم" : "Royal Courtesy Voucher")}
+                  {(coupon.broadcast_title || (isAr ? "قسيمة خصم ملكية خاصة بضيافتكم" : "Royal Courtesy Voucher")).replace(/\u2728/g, "").trim()}
                 </h4>
                 <p className="text-xs text-[#E5C058] font-bold">
                   {isAr 
@@ -331,7 +329,7 @@ export const NotificationModal: React.FC = () => {
                           <span className="w-2 h-2 rounded-full bg-[#4A0E17] shrink-0 animate-pulse" />
                         )}
                         <h4 className="text-xs font-black text-[#4A0E17] truncate leading-tight">
-                          {notif.title}
+                          {notif.title.replace(/\u2728/g, "").trim()}
                         </h4>
                       </div>
                       <span className="text-[9.5px] text-stone-400 flex items-center gap-1 shrink-0 font-mono">
@@ -341,7 +339,7 @@ export const NotificationModal: React.FC = () => {
                     </div>
 
                     <p className="text-[11px] text-stone-600 leading-relaxed break-words font-medium">
-                      {notif.message}
+                      {notif.message.replace(/\u2728/g, "").trim()}
                     </p>
 
                     {isOrderLinked && (

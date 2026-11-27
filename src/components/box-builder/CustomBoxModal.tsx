@@ -13,7 +13,6 @@ import {
   Info,
   RotateCcw,
   Search,
-  Sparkles,
   PackageX,
   Layers
 } from "lucide-react";
@@ -412,7 +411,6 @@ export const CustomBoxModal: React.FC = () => {
                   {isAr ? "صانع البوكسات المخصص" : "Royal Custom Box Studio"}
                 </h2>
                 <span className="text-[10px] bg-[#E5C058]/20 text-[#E5C058] border border-[#E5C058]/30 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
-                  <Sparkles className="w-2.5 h-2.5" />
                   <span>طازج يومياً</span>
                 </span>
               </div>
@@ -592,9 +590,6 @@ export const CustomBoxModal: React.FC = () => {
 
                 {/* ⚖️ بطاقة تنبيه الميزان الفاخرة والاحترافية */}
                 <div className="bg-[#FAF5ED] border border-[#C59B27]/35 rounded-xl p-2.5 flex items-center gap-2.5 text-[10.5px] text-[#4A0E17] animate-in fade-in duration-200">
-                  <div className="w-6 h-6 rounded-lg bg-[#4A0E17]/10 flex items-center justify-center shrink-0 text-[#C59B27]">
-                    <Sparkles className="w-3.5 h-3.5" />
-                  </div>
                   <p className="leading-snug">
                     <strong className="text-[#4A0E17] font-black">{isAr ? "معيار التعبئة والوزن:" : "Weight Standard:"}</strong>{" "}
                     {isAr

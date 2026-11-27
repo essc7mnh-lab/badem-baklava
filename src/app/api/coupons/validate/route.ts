@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
       code: coupon.code,
       discount_percent: Number(coupon.discount_percent) || 0,
       min_order_amount: minOrder > 0 ? minOrder : null,
-      message: `✨ تم تطبيق خصم ${coupon.discount_percent}% بنجاح!`,
+      message: `تم تطبيق خصم ${coupon.discount_percent}% بنجاح!`,
     });
   } catch (err) {
     console.error("Coupon validate error:", err);

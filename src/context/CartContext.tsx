@@ -315,7 +315,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         setCouponMinAmount(minOrder > 0 ? minOrder : null);
         setRawDiscountPercent(Number(data.discount_percent) || 0);
         setRawCouponMessage({
-          text: data.message || `✨ تم تطبيق خصم ${data.discount_percent}% بنجاح!`,
+          text: data.message || `تم تطبيق خصم ${data.discount_percent}% بنجاح!`,
           isError: false,
         });
       } catch (err) {

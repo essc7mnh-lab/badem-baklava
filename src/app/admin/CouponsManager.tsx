@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { 
   Plus, Trash2, Edit3, ShieldCheck, DollarSign, Users, 
-  Calendar, CheckCircle2, Clock, Check, Loader2, Bell, Sparkles, Tag, Eye
+  Calendar, CheckCircle2, Clock, Check, Loader2, Bell, Tag, Eye
 } from "lucide-react";
 
 export interface CouponItem {
@@ -40,7 +40,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
     expires_at: "",
     is_broadcast: false,
     broadcast_title: "",
-    badge_text: "عرض حصري ✨",
+    badge_text: "عرض حصري",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -61,8 +61,8 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
         expires_at: newCoupon.expires_at ? new Date(newCoupon.expires_at).toISOString() : null,
         is_active: true,
         is_broadcast: Boolean(newCoupon.is_broadcast),
-        broadcast_title: newCoupon.is_broadcast ? (newCoupon.broadcast_title || "هدية خاصة من بادَم لعملائنا الكرام ✨") : null,
-        badge_text: newCoupon.is_broadcast ? (newCoupon.badge_text || "عرض خاص ✨") : null,
+        broadcast_title: newCoupon.is_broadcast ? ((newCoupon.broadcast_title || "هدية خاصة من بادَم لعملائنا الكرام").replace(/\u2728/g, "").trim()) : null,
+        badge_text: newCoupon.is_broadcast ? ((newCoupon.badge_text || "عرض خاص").replace(/\u2728/g, "").trim()) : null,
       };
 
       if (editingCouponId) {
@@ -95,7 +95,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
         expires_at: "",
         is_broadcast: false,
         broadcast_title: "",
-        badge_text: "عرض حصري ✨",
+        badge_text: "عرض حصري",
       });
       await fetchData();
     } catch (err: unknown) {
@@ -117,7 +117,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
       expires_at: c.expires_at ? new Date(c.expires_at).toISOString().slice(0, 16) : "",
       is_broadcast: Boolean(c.is_broadcast),
       broadcast_title: c.broadcast_title || "",
-      badge_text: c.badge_text || "عرض حصري ✨",
+      badge_text: c.badge_text || "عرض حصري",
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -169,7 +169,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                   expires_at: "",
                   is_broadcast: false,
                   broadcast_title: "",
-                  badge_text: "عرض حصري ✨",
+                  badge_text: "عرض حصري",
                 });
               }}
               className="text-xs text-rose-600 font-bold hover:underline cursor-pointer"
@@ -239,7 +239,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                   <label className="block font-bold mb-1 text-stone-700">عنوان القسيمة الترويجية:</label>
                   <input
                     type="text"
-                    placeholder="مثال: هدية ضيافة نهاية الأسبوع من بادَم ✨"
+                    placeholder="مثال: هدية ضيافة نهاية الأسبوع من بادَم "
                     value={newCoupon.broadcast_title}
                     onChange={(e) => setNewCoupon({ ...newCoupon, broadcast_title: e.target.value })}
                     className="w-full bg-white border border-stone-200 rounded-xl p-2.5 text-xs font-bold"
@@ -249,7 +249,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                   <label className="block font-bold mb-1 text-stone-700">شارة العرض (Badge):</label>
                   <input
                     type="text"
-                    placeholder="مثال: عرض نهاية الأسبوع ✨"
+                    placeholder="مثال: عرض نهاية الأسبوع "
                     value={newCoupon.badge_text}
                     onChange={(e) => setNewCoupon({ ...newCoupon, badge_text: e.target.value })}
                     className="w-full bg-white border border-stone-200 rounded-xl p-2.5 text-xs font-bold"
@@ -267,14 +267,14 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                 <div className="bg-gradient-to-br from-[#4A0E17] via-[#36070E] to-[#220308] text-white p-4 rounded-2xl border border-[#C59B27]/40 shadow-lg space-y-2.5 max-w-sm">
                   <div className="flex items-center justify-between border-b border-white/10 pb-2">
                     <span className="text-[9px] bg-[#E5C058]/20 text-[#E5C058] border border-[#E5C058]/30 px-2 py-0.5 rounded-full font-bold">
-                      {newCoupon.badge_text || "عرض حصري ✨"}
+                      {newCoupon.badge_text || "عرض حصري"}
                     </span>
                     <span className="text-[10px] text-stone-300 font-mono tracking-wider font-bold">BADEM VIP</span>
                   </div>
 
                   <div>
                     <h5 className="text-xs font-black text-white">
-                      {newCoupon.broadcast_title || "هدية خاصة من بادَم لعملائنا الكرام ✨"}
+                      {newCoupon.broadcast_title || "هدية خاصة من بادَم لعملائنا الكرام "}
                     </h5>
                     <p className="text-[11px] text-[#E5C058] font-bold mt-0.5">
                       خصم {newCoupon.discount_percent || "0"}% على تشكيلة الحلويات الفاخرة

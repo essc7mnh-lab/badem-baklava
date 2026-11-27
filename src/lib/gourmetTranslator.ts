@@ -52,7 +52,7 @@ export const ARABIC_PHONETICS: Record<string, string> = {
   " ": " "
 };
 
-export const QUICK_INGREDIENT_ICONS = ["🥜", "🧈", "🍯", "🌰", "🥛", "🌾", "🍫", "🌸", "🍋", "✨"];
+export const QUICK_INGREDIENT_ICONS = ["🥜", "🧈", "🍯", "🌰", "🥛", "🌾", "🍫", "🌸", "🍋", ""];
 
 /**
  * ترجمة النصوص العربية إلى مصطلحات إنجليزية فاخرة مخصصة للحلويات

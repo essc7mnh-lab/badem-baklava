@@ -4,7 +4,6 @@ import React, { useState, useEffect, useId, useMemo } from "react";
 import Image from "next/image";
 import {
   X,
-  Sparkles,
   AlertCircle,
   ShoppingBag,
   Star,
@@ -409,7 +408,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
       },
       e
     );
-    showToast(isAr ? "تمت إضافة الصنف إلى السلة بنجاح! ✨" : "Added to cart successfully!", "success");
+    showToast(isAr ? "تمت إضافة الصنف إلى السلة بنجاح! " : "Added to cart successfully!", "success");
     onClose();
     setIsCartOpen(true);
   };
@@ -515,7 +514,6 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
           {productIngredients.length > 0 && (
             <section className="space-y-2" aria-label="Ingredients">
               <div className="text-center text-xs text-[#4A0E17] font-bold flex items-center justify-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-[#C59B27]" />
                 <span>{isAr ? "تفكيك المكونات الطبيعية 100%" : "100% Pure Natural Ingredients"}</span>
               </div>
 
@@ -525,7 +523,7 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
                     key={idx}
                     className="bg-white p-2.5 rounded-2xl border border-stone-200/80 shadow-2xs flex flex-col items-center justify-center"
                   >
-                    <span className="text-2xl mb-1">{ing.icon || "✨"}</span>
+                    <span className="text-2xl mb-1">{ing.icon || ""}</span>
                     <span className="text-[10px] font-bold text-stone-700 leading-tight">
                       {isAr ? ing.nameAr || ing.name_ar : ing.nameEn || ing.name_en}
                     </span>
@@ -893,9 +891,6 @@ export const IngredientModal: React.FC<IngredientModalProps> = ({ product, onClo
               {/* قسم السعرات الحرارية بتصميم بطاقة نظيفة */}
               <div className="bg-white border border-stone-200/70 rounded-2xl p-4 shadow-sm">
                 <div className="flex items-center gap-2 mb-3 pb-3 border-b border-stone-100">
-                  <div className="w-7 h-7 rounded-full bg-stone-50 flex items-center justify-center shrink-0 border border-stone-100">
-                    <Sparkles className="w-3.5 h-3.5 text-[#C59B27]" />
-                  </div>
                   <h4 className="text-xs font-black text-stone-800">
                     {isAr ? "دليل السعرات الحرارية" : "Calorie Guide"}
                   </h4>

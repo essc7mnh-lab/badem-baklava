@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { supabase } from "@/lib/supabase/supabase";
 
@@ -235,7 +235,6 @@ export const PromoCarousel: React.FC<PromoCarouselProps> = ({
             <div className="flex-1 min-w-0 space-y-2 sm:space-y-3 text-white rtl:text-right ltr:text-left">
               {current.tag_ar && (
                 <span className="inline-flex items-center gap-1 bg-[#C59B27]/20 border border-[#C59B27]/40 text-[#E5C058] text-[9.5px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full">
-                  <Sparkles className="w-3 h-3" />
                   <span>{isAr ? current.tag_ar : current.tag_en || current.tag_ar}</span>
                 </span>
               )}

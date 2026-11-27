@@ -241,10 +241,10 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
       : cleanPhone;
 
     const statusMessages: Record<string, string> = {
-      pending: `مرحباً أستاذ ${ord.customer_name || ""}، تم استلام طلبك رقم (#${ord.id}) بنجاح في متجر بادَم للبقلاوة الفاخرة ✨ سيتم البدء في تجهيزه حالاً.`,
+      pending: `مرحباً أستاذ ${ord.customer_name || ""}، تم استلام طلبك رقم (#${ord.id}) بنجاح في متجر بادَم للبقلاوة الفاخرة  سيتم البدء في تجهيزه حالاً.`,
       baking: `مرحباً أستاذ ${ord.customer_name || ""}، طلبك رقم (#${ord.id}) يخبز ويجهز الآن طازجاً في الفرن بالسمن البلدي والفستق العنتابي الفاخر 🔥`,
       delivering: `مرحباً أستاذ ${ord.customer_name || ""}، طلبك الفاخر رقم (#${ord.id}) خرج الآن مع المندوب وهو في طريقه لعنوانكم 🚚📍`,
-      completed: `مرحباً أستاذ ${ord.customer_name || ""}، نرجو أن تكون قد استمتعت بطلبك من بادَم (#${ord.id})! بالعافية ونسعد بخدمتك دائماً 👑`,
+      completed: `مرحباً أستاذ ${ord.customer_name || ""}، نرجو أن تكون قد استمتعت بطلبك من بادَم (#${ord.id})! بالعافية ونسعد بخدمتك دائماً `,
     };
 
     const text = statusMessages[ord.status || "pending"] || statusMessages.pending;

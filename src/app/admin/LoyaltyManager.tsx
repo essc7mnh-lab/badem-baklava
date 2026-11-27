@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, Trash2, Edit3, Coins, Sparkles, Medal, Loader2, Check } from "lucide-react";
+import { Plus, Trash2, Edit3, Coins, Medal, Loader2, Check } from "lucide-react";
 import { translateToGourmetEnglish } from "@/lib/gourmetTranslator";
 
 export interface LoyaltyRewardItem {
@@ -85,7 +85,7 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-        alert("تمت إضافة المكافأة بنجاح! 👑");
+        alert("تمت إضافة المكافأة بنجاح! ");
       }
 
       setEditingRewardId(null);
@@ -126,7 +126,6 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-black text-[#4A0E17]">معدل احتساب نقاط المشتريات التلقائي</h3>
-              <Sparkles className="w-4 h-4 text-[#C59B27]" />
             </div>
             <p className="text-[11px] text-stone-500 mt-0.5">
               حدد عدد النقاط التي يكتسبها العميل تلقائياً عند إنفاق كل 1 ريال سعودي:

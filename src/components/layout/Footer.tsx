@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Phone, MapPin, Clock, Sparkles, ArrowUpRight } from "lucide-react";
+import { Phone, MapPin, Clock, ArrowUpRight } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 
 const STORE_URL = "https://www.bademsa.com"; 
@@ -118,9 +118,7 @@ export const Footer: React.FC = () => {
           <div className="flex items-center justify-center gap-3 mt-4 mb-1.5">
             <span className="w-8 sm:w-12 h-[1px] bg-gradient-to-r from-transparent to-[#C59B27]/60" />
             <div className="flex items-center gap-1.5 text-[#E5C058] text-[10px] font-bold tracking-widest uppercase">
-              <Sparkles className="w-3 h-3 text-[#C59B27]" />
               <span>{isAr ? "أصالة الضيافة التركية" : "ROYAL TURKISH HOSPITALITY"}</span>
-              <Sparkles className="w-3 h-3 text-[#C59B27]" />
             </div>
             <span className="w-8 sm:w-12 h-[1px] bg-gradient-to-l from-transparent to-[#C59B27]/60" />
           </div>

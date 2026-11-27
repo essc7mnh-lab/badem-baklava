@@ -82,7 +82,7 @@ export const CustomersManager: React.FC = () => {
       ? "966" + cleanPhone
       : cleanPhone;
 
-    const message = `أهلاً بك أستاذ ${customer.name} في متجر بادَم للبقلاوة الفاخرة ✨\nيسعدنا دائماً اختيارك لضيافتك ويسرنا تقديم خدمة حصرية لكم دائماً `;
+    const message = `أهلاً بك أستاذ ${customer.name} في متجر بادَم للبقلاوة الفاخرة \nيسعدنا دائماً اختيارك لضيافتك ويسرنا تقديم خدمة حصرية لكم دائماً `;
     window.open(`https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 
@@ -262,8 +262,8 @@ export const CustomersManager: React.FC = () => {
           {[
             { id: "all", label: `الكل (${stats.total})` },
             { id: "vip", label: ` VIP (${stats.vip})` },
-            { id: "loyal", label: `⭐ دائمون (${stats.loyal})` },
-            { id: "new", label: `✨ جدد (${Math.max(0, stats.total - stats.vip - stats.loyal)})` },
+            { id: "loyal", label: `دائمون (${stats.loyal})` },
+            { id: "new", label: ` جدد (${Math.max(0, stats.total - stats.vip - stats.loyal)})` },
           ].map((tab) => (
             <button
               key={tab.id}

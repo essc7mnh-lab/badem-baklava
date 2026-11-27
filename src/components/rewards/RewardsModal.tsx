@@ -5,7 +5,6 @@ import {
   X,
   Gift,
   Star,
-  Sparkles,
   Loader2,
   Check,
   Lock,
@@ -183,7 +182,7 @@ export const RewardsModal: React.FC = () => {
   const handleApplyToCart = (code: string) => {
     applyCoupon(code);
     showToast(
-      isAr ? `تم تفعيل الكوبون (${code}) في السلة! ✨` : `Applied (${code}) to cart! ✨`,
+      isAr ? `تم تفعيل الكوبون (${code}) في السلة! ` : `Applied (${code}) to cart! `,
       "success"
     );
     setIsRewardsOpen(false);
@@ -249,7 +248,6 @@ export const RewardsModal: React.FC = () => {
                 : "text-stone-600 hover:text-stone-900"
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#E5C058]" />
             <span>{isAr ? "استبدال النقاط" : "Redeem Points"}</span>
           </button>
 

@@ -11,7 +11,6 @@ import {
   ShieldCheck,
   CheckCircle2,
   RotateCcw,
-  Sparkles,
   Calendar,
   Phone,
   Home,
@@ -229,7 +228,6 @@ const ProfileModalDialog: React.FC = () => {
                   {localName.trim() || userName.trim() || (isAr ? "عميل بادَم" : "BADEM Guest")}
                 </h3>
                 <span className="text-[9.5px] bg-[#E5C058] text-[#4A0E17] font-black px-2 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
-                  <Sparkles className="w-2.5 h-2.5" />
                   <span>{isAr ? "عضو مميز" : "VIP Member"}</span>
                 </span>
               </div>
@@ -407,7 +405,7 @@ const ProfileModalDialog: React.FC = () => {
                             </span>
                             {isTargeted && (
                               <span className="text-[9px] bg-[#C59B27] text-white font-black px-1.5 py-0.5 rounded-md shadow-2xs animate-pulse">
-                                ✨ {isAr ? "الطلب المحدد" : "Selected"}
+                                 {isAr ? "الطلب المحدد" : "Selected"}
                               </span>
                             )}
                           </div>

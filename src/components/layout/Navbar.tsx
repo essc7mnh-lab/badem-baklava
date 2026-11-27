@@ -9,7 +9,6 @@ import {
   User,
   ShoppingBag,
   PackagePlus,
-  Sparkles,
   Clock,
   Phone,
   X,
@@ -36,18 +35,65 @@ export const Navbar: React.FC = () => {
 
   const [isScrolled, setIsScrolled] = useState(false);
   const [isBranchCardOpen, setIsBranchCardOpen] = useState(false);
-  const [dismissedOrderId, setDismissedOrderId] = useState<string | null>(null);
+  const [visibleBannerKey, setVisibleBannerKey] = useState<string | null>(null);
 
   // 🕒 تهيئة الوقت بعد الـ Hydration لتفادي أي تعارض بين السيرفر والمتصفح
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
 
   // قراءة الطلب النشط مباشرة من UserContext (المتزامن مع badem_user_orders)
-  const activeOrder = useMemo(() => {
+  const candidateOrder = useMemo(() => {
     const found = orders.find(
-      (o) => o.status !== "completed" && o.status !== "cancelled" && o.id !== dismissedOrderId
+      (o) => o.status !== "completed" && o.status !== "cancelled"
     );
-    return found ? { id: found.id } : null;
-  }, [orders, dismissedOrderId]);
+    return found ? { id: found.id, status: found.status || "pending" } : null;
+  }, [orders]);
+
+  const bannerKey = candidateOrder ? `${candidateOrder.id}:${candidateOrder.status}` : null;
+
+  useEffect(() => {
+    const STORAGE_KEY = "badem_seen_order_banner_key";
+    if (!bannerKey) {
+      const clearTimer = setTimeout(() => setVisibleBannerKey(null), 0);
+      return () => clearTimeout(clearTimer);
+    }
+
+    try {
+      if (localStorage.getItem(STORAGE_KEY) === bannerKey) {
+        const clearTimer = setTimeout(() => setVisibleBannerKey(null), 0);
+        return () => clearTimeout(clearTimer);
+      }
+    } catch {
+      // تجاوز صامت
+    }
+
+    const showTimer = setTimeout(() => setVisibleBannerKey(bannerKey), 0);
+    const hideTimer = setTimeout(() => {
+      setVisibleBannerKey(null);
+      try {
+        localStorage.setItem(STORAGE_KEY, bannerKey);
+      } catch {
+        // تجاوز صامت
+      }
+    }, 5000);
+
+    return () => {
+      clearTimeout(showTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [bannerKey]);
+
+  const handleDismissOrderBanner = () => {
+    if (bannerKey) {
+      try {
+        localStorage.setItem("badem_seen_order_banner_key", bannerKey);
+      } catch {
+        // تجاوز صامت
+      }
+    }
+    setVisibleBannerKey(null);
+  };
+
+  const activeOrder = candidateOrder && visibleBannerKey === bannerKey ? candidateOrder : null;
 
   useEffect(() => {
     const handleScroll = () => {
@@ -239,7 +285,6 @@ export const Navbar: React.FC = () => {
             <div className="absolute inset-0 w-1/2 h-full bg-white/35 skew-x-12 -translate-x-full group-hover:translate-x-[280%] transition-transform duration-1000 ease-in-out pointer-events-none" />
             <PackagePlus className="w-3.5 h-3.5 text-[#4A0E17] group-hover:scale-110 transition-transform" />
             <span className="leading-none">{isAr ? "صمّم بوكسك" : "Custom Box"}</span>
-            <Sparkles className="w-3.5 h-3.5 text-[#4A0E17] animate-pulse" />
           </button>
 
           <button
@@ -367,16 +412,17 @@ export const Navbar: React.FC = () => {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
               <span className="font-bold">
-                {isAr ? `طلبك (${activeOrder.id}) قيد التجهيز طازجاً في الفرع الآن ✨` : `Your order (${activeOrder.id}) is being freshly prepared!`}
+                {isAr ? `طلبك (${activeOrder.id}) قيد التجهيز طازجاً في الفرع الآن` : `Your order (${activeOrder.id}) is being freshly prepared!`}
               </span>
             </div>
             <button
               type="button"
-              onClick={() => setDismissedOrderId(activeOrder.id)}
-              className="text-emerald-300 hover:text-white transition cursor-pointer"
+              onClick={handleDismissOrderBanner}
+              className="text-emerald-300 hover:text-white transition cursor-pointer p-1"
               title="إخفاء"
+              aria-label="إخفاء"
             >
-              <X className="w-3 h-3" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

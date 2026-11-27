@@ -12,7 +12,6 @@ import {
   Check,
   CheckCheck,
   XCircle,
-  Sparkles,
   Tag
 } from "lucide-react";
 
@@ -176,7 +175,7 @@ const fetchSettings = useCallback(async () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "تعذر الحفظ");
 
-      alert("تم حفظ إعدادات البوكسات والأقسام المعتمدة بنجاح! 📦✨");
+      alert("تم حفظ إعدادات البوكسات والأقسام المعتمدة بنجاح! 📦");
       await fetchSettings();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطأ غير متوقع";
@@ -342,7 +341,6 @@ const fetchSettings = useCallback(async () => {
         )}
 
         <div className="text-[10px] text-stone-400 pt-1 flex items-center gap-1">
-          <Sparkles className="w-3 h-3 text-[#C59B27]" />
           <span>
             {settings.allowed_categories.length === 0
               ? "ملاحظة: عند عدم تحديد أي قسم، ستظهر جميع أصناف المتجر المتوفرة تلقائياً."

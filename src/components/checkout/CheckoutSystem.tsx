@@ -421,7 +421,7 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
         ? `🏦 تحويل بنكي على ${BANK_DETAILS.brandTitle}\n• *اسم الحساب:* ${BANK_DETAILS.accountName}\n• *الآيبان:* ${BANK_DETAILS.iban}\n📎 *ملاحظة الدفع:* مرفق لكم صورة إشعار التحويل البنكي الآن.`
         : "💵 الدفع نقداً عند الاستلام";
 
-    const message = `✨ *طلب جديد من متجر بادَم BADEM BAKLAVA*
+    const message = ` *طلب جديد من متجر بادَم BADEM BAKLAVA*
 ━━━━━━━━━━━━━━━━━━━
 🆔 *رقم الطلب:* #${generatedId}
 
@@ -440,7 +440,7 @@ ${deliveryMode === "delivery" ? "🚚 *رسوم التوصيل:* 35.00 ر.س\n" 
 💳 *طريقة الدفع:*
 ${payMethodTitle}
 ━━━━━━━━━━━━━━━━━━━
-✨ أرجو تأكيد الطلب وتجهيزه طازجاً!`;
+ أرجو تأكيد الطلب وتجهيزه طازجاً!`;
 
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
   };
@@ -509,10 +509,7 @@ ${payMethodTitle}
       );
       setBackupWhatsAppUrl(waUrl);
 
-      const win = window.open(waUrl, "_blank", "noopener,noreferrer");
-      if (!win) {
-        window.location.assign(waUrl);
-      }
+      window.open(waUrl, "_blank", "noopener,noreferrer");
 
       setCurrentStep("tracking");
 

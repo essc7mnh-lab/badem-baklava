@@ -212,7 +212,7 @@ export const ReviewsManager: React.FC = () => {
       ? `966${cleanPhone}`
       : cleanPhone;
 
-    const message = `مرحباً أستاذ ${rev.customer_name || ""}، نشكرك لتقييمك متجر بادَم للبقلاوة الفاخرة ✨ نسعد دائماً برأيك ونتطلع لخدمتك بأعلى معايير الضيافة الملكية.`;
+    const message = `مرحباً أستاذ ${rev.customer_name || ""}، نشكرك لتقييمك متجر بادَم للبقلاوة الفاخرة  نسعد دائماً برأيك ونتطلع لخدمتك بأعلى معايير الضيافة الملكية.`;
     window.open(`https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
   };
 

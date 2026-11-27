@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Image from "next/image";
 import { 
   Plus, Trash2, Edit3, ImageIcon, 
-  Upload, Loader2, Sparkles, Wand2, Check, Eye, EyeOff, X, Scale, Coffee
+  Upload, Loader2, Wand2, Check, Eye, EyeOff, X, Scale, Coffee
 } from "lucide-react";
 import { 
   translateToGourmetEnglish, 
@@ -197,7 +197,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-        alert("تم حفظ المنتج الجديد وأسعار أوزانه بنجاح! ✨");
+        alert("تم حفظ المنتج الجديد وأسعار أوزانه بنجاح! ");
       }
 
       setEditingProdId(null);
@@ -600,7 +600,6 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
         {/* تفكيك المكونات */}
         <div className="bg-[#FAF5ED] p-4 rounded-2xl border border-stone-200 space-y-3">
           <label className="flex items-center gap-1.5 text-xs font-black text-[#4A0E17]">
-            <Sparkles className="w-3.5 h-3.5 text-[#C59B27]" />
             <span>تفكيك المكونات الطبيعية (اختياري):</span>
           </label>
           <div className="flex flex-wrap items-center gap-2">
