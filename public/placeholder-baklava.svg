@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
-  <rect width="400" height="400" fill="#4A0E17"/>
-  <rect x="20" y="20" width="360" height="360" rx="28" stroke="#C59B27" stroke-opacity="0.45" stroke-width="2"/>
-  <rect x="165" y="105" width="70" height="125" rx="35" stroke="#E5C058" stroke-width="4"/>
-  <text x="200" y="183" text-anchor="middle" fill="#E5C058" font-family="Georgia, serif" font-size="68" font-weight="700">B</text>
-  <text x="200" y="275" text-anchor="middle" fill="#FAF5ED" font-family="Georgia, serif" font-size="28" font-weight="700" letter-spacing="6">BADEM</text>
-  <text x="200" y="302" text-anchor="middle" fill="#E5C058" font-family="Georgia, serif" font-size="11" font-weight="600" letter-spacing="5">BAKLAVA</text>
-</svg>
