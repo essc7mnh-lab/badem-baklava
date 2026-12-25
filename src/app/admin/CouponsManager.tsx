@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { 
   Plus, Trash2, Edit3, ShieldCheck, DollarSign, Users, 
-  Calendar, CheckCircle2, Clock, Check, Loader2, Bell, Tag, Eye
+  Calendar, CheckCircle2, Clock, Check, Loader2, Bell, Eye, Power
 } from "lucide-react";
 
 export interface CouponItem {
@@ -16,9 +16,22 @@ export interface CouponItem {
   min_order_amount?: number | null;
   expires_at?: string | null;
   is_active?: boolean | null;
+  is_used?: boolean | null;
   is_broadcast?: boolean | null;
   broadcast_title?: string | null;
   badge_text?: string | null;
+}
+
+function formatRiyadhDateInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
 }
 
 interface CouponsManagerProps {
@@ -31,6 +44,8 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
   fetchData,
 }) => {
   const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
+  const [editingCouponIsActive, setEditingCouponIsActive] = useState<boolean>(true);
+  const [togglingCouponId, setTogglingCouponId] = useState<string | null>(null);
   const [newCoupon, setNewCoupon] = useState({
     code: "",
     discount_percent: "",
@@ -52,14 +67,15 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
 
     setIsSubmitting(true);
     try {
+      const expiresDateOnly = newCoupon.expires_at ? newCoupon.expires_at.slice(0, 10) : "";
       const payload = {
         code: newCoupon.code.toUpperCase().trim(),
         discount_percent: parseInt(newCoupon.discount_percent),
         one_per_customer: Boolean(newCoupon.one_per_customer),
         max_uses: newCoupon.max_uses ? parseInt(newCoupon.max_uses) : null,
         min_order_amount: newCoupon.min_order_amount ? parseFloat(newCoupon.min_order_amount) : null,
-        expires_at: newCoupon.expires_at ? new Date(newCoupon.expires_at).toISOString() : null,
-        is_active: true,
+        expires_at: expiresDateOnly ? new Date(`${expiresDateOnly}T23:59:59+03:00`).toISOString() : null,
+        is_active: editingCouponId ? editingCouponIsActive : true,
         is_broadcast: Boolean(newCoupon.is_broadcast),
         broadcast_title: newCoupon.is_broadcast ? ((newCoupon.broadcast_title || "هدية خاصة من بادَم لعملائنا الكرام").replace(/\u2728/g, "").trim()) : null,
         badge_text: newCoupon.is_broadcast ? ((newCoupon.badge_text || "عرض خاص").replace(/\u2728/g, "").trim()) : null,
@@ -86,6 +102,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
       }
 
       setEditingCouponId(null);
+      setEditingCouponIsActive(true);
       setNewCoupon({
         code: "",
         discount_percent: "",
@@ -108,18 +125,39 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
 
   const startEditCoupon = (c: CouponItem) => {
     setEditingCouponId(c.id);
+    setEditingCouponIsActive(c.is_active !== false);
     setNewCoupon({
       code: c.code || "",
       discount_percent: String(c.discount_percent ?? ""),
       one_per_customer: Boolean(c.one_per_customer),
       max_uses: c.max_uses ? String(c.max_uses) : "",
       min_order_amount: c.min_order_amount ? String(c.min_order_amount) : "",
-      expires_at: c.expires_at ? new Date(c.expires_at).toISOString().slice(0, 16) : "",
+      expires_at: formatRiyadhDateInput(c.expires_at),
       is_broadcast: Boolean(c.is_broadcast),
       broadcast_title: c.broadcast_title || "",
       badge_text: c.badge_text || "عرض حصري",
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleToggleActive = async (c: CouponItem) => {
+    const nextActive = c.is_active === false;
+    setTogglingCouponId(c.id);
+    try {
+      const res = await fetch("/api/admin/coupons", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: c.id, payload: { is_active: nextActive } }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "تعذر تغيير حالة الكوبون");
+      await fetchData();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "تعذر تغيير حالة الكوبون";
+      alert("خطأ: " + message);
+    } finally {
+      setTogglingCouponId(null);
+    }
   };
 
   const handleDeleteCoupon = async (id: string) => {
@@ -342,8 +380,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                 type="date"
                 value={newCoupon.expires_at ? newCoupon.expires_at.slice(0, 10) : ""}
                 onChange={(e) => {
-                  const fullDateTime = e.target.value ? `${e.target.value}T23:59` : "";
-                  setNewCoupon({ ...newCoupon, expires_at: fullDateTime });
+                  setNewCoupon({ ...newCoupon, expires_at: e.target.value });
                 }}
                 className="w-full bg-white border border-stone-200 rounded-2xl px-4 py-2.5 text-xs font-bold text-stone-800 focus:outline-hidden focus:border-[#4A0E17]"
               />
@@ -390,16 +427,19 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
         {coupons.map((c) => {
           const isExpired = Boolean(c.expires_at && new Date(c.expires_at) < new Date());
           const isLimitReached = Boolean(c.max_uses && (c.used_count || 0) >= c.max_uses);
+          const isActive = c.is_active !== false;
+          const isUsed = c.is_used === true;
+          const isInactiveOrExhausted = !isActive || isUsed || isExpired || isLimitReached;
 
           return (
             <div
               key={c.id}
               className={`bg-white p-4 rounded-2xl border shadow-2xs space-y-2 relative transition ${
-                isExpired || isLimitReached ? "border-rose-200 bg-rose-50/30 opacity-80" : "border-stone-200"
+                isInactiveOrExhausted ? "border-rose-200 bg-rose-50/30 opacity-85" : "border-stone-200"
               }`}
             >
               <div className="flex items-center justify-between border-b border-stone-100 pb-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono font-black text-sm text-[#4A0E17] bg-[#FAF5ED] px-2.5 py-0.5 rounded-lg border border-stone-200">
                     {c.code}
                   </span>
@@ -408,6 +448,23 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleActive(c)}
+                    disabled={togglingCouponId === c.id}
+                    title={isActive ? "إيقاف الكوبون" : "تفعيل الكوبون"}
+                    className={`p-1 rounded-lg cursor-pointer transition disabled:opacity-50 ${
+                      isActive
+                        ? "text-emerald-600 hover:text-rose-600 hover:bg-rose-50"
+                        : "text-stone-400 hover:text-emerald-600 hover:bg-emerald-50"
+                    }`}
+                  >
+                    {togglingCouponId === c.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Power className="w-4 h-4" />
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => startEditCoupon(c)}
@@ -425,6 +482,34 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
+              </div>
+
+              {/* شارات حالة التفعيل والاستخدام */}
+              <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-black">
+                <span
+                  className={`px-2 py-0.5 rounded-full border ${
+                    isActive
+                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      : "bg-stone-100 text-stone-600 border-stone-300"
+                  }`}
+                >
+                  {isActive ? "مفعّل" : "موقوف"}
+                </span>
+                {isUsed && (
+                  <span className="px-2 py-0.5 rounded-full border bg-rose-100 text-rose-800 border-rose-200">
+                    مُستخدم / مستنفد
+                  </span>
+                )}
+                {isExpired && (
+                  <span className="px-2 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">
+                    منتهي الصلاحية
+                  </span>
+                )}
+                {isLimitReached && !isUsed && (
+                  <span className="px-2 py-0.5 rounded-full border bg-amber-100 text-amber-900 border-amber-200">
+                    بلغ الحد الأقصى
+                  </span>
+                )}
               </div>
 
               {/* شارة بث الإشعار النشط */}

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { X, ShoppingBag, Plus, Minus, ArrowLeft, ArrowRight, Tag, Trash2 } from "lucide-react";
+import { X, ShoppingBag, Plus, Minus, ArrowLeft, ArrowRight, Tag, Trash2, Loader2 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
 
@@ -19,23 +19,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onCheckout }) => {
     subtotal,
     discountAmount,
     discountPercent,
+    couponCode,
     applyCoupon,
+    removeCoupon,
     couponMessage,
   } = useCart();
   const { dir, t } = useLanguage();
   const [couponInput, setCouponInput] = useState("");
+  const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
 
   // حساب المجموع الصافي للمنتجات فقط بعد الخصم (بدون أي رسوم توصيل)
   const itemsTotal = Math.max(0, subtotal - discountAmount);
 
   if (!isCartOpen) return null;
 
-  const handleApplyCoupon = (e: React.FormEvent) => {
+  const handleApplyCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCoupon = couponInput.trim();
-    if (cleanCoupon) {
-      applyCoupon(cleanCoupon);
+    if (!cleanCoupon || isApplyingCoupon) return;
+    setIsApplyingCoupon(true);
+    try {
+      await applyCoupon(cleanCoupon);
+    } finally {
+      setIsApplyingCoupon(false);
     }
+  };
+
+  const handleRemoveCoupon = () => {
+    removeCoupon();
+    setCouponInput("");
   };
 
   const handleProceedCheckout = () => {
@@ -167,12 +179,36 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ onCheckout }) => {
             </div>
             <button
               type="submit"
-              disabled={!couponInput.trim()}
-              className="bg-[#4A0E17] hover:bg-[#36070E] disabled:opacity-40 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0"
+              disabled={!couponInput.trim() || isApplyingCoupon}
+              className="bg-[#4A0E17] hover:bg-[#36070E] disabled:opacity-40 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center justify-center gap-1.5 min-w-16"
             >
-              {t("apply")}
+              {isApplyingCoupon ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : t("apply")}
             </button>
           </form>
+
+          {/* شارة الكوبون المطبّق حالياً مع زر الإزالة */}
+          {couponCode && (
+            <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Tag className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span className="font-mono font-black text-emerald-900 truncate">{couponCode}</span>
+                {discountPercent > 0 && (
+                  <span className="text-[10px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded-full shrink-0">
+                    -{discountPercent}%
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleRemoveCoupon}
+                title="إزالة الكوبون"
+                aria-label="إزالة الكوبون"
+                className="text-rose-600 hover:text-rose-800 hover:bg-rose-100 rounded-lg p-1 transition cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* رسائل تأكيد أو خطأ الكوبون */}
           {couponMessage && (

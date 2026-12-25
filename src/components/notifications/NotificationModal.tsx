@@ -13,13 +13,16 @@ import {
   ArrowLeft,
   Copy,
   Check,
-  ShieldCheck,
-  Tag
+  Tag,
+  Crown,
+  Phone,
+  Loader2
 } from "lucide-react";
 import { useUser } from "@/context/UserContext";
 import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { royalSound } from "@/lib/sound";
+import { getUsedCoupons, COUPONS_UPDATED_EVENT } from "@/lib/usedCoupons";
 
 interface BroadcastCoupon {
   id: string;
@@ -41,41 +44,91 @@ export const NotificationModal: React.FC = () => {
     markNotificationAsRead,
     markAllNotificationsAsRead, 
     clearNotifications,
-    openOrderTracking
+    openOrderTracking,
+    userPhone,
+    setUserPhone,
+    setUserName
   } = useUser();
 
   const { applyCoupon, setIsCartOpen } = useCart();
   const { language } = useLanguage();
   const isAr = language === "ar";
 
-  // حالة الكوبونات الملكية المذاعة من لوحة التحكم
+  // حالة الكوبونات الملكية المذاعة لعملاء VIP المسجلين في قاعدة البيانات فقط
   const [broadcastCoupons, setBroadcastCoupons] = useState<BroadcastCoupon[]>([]);
+  const [isVipEligible, setIsVipEligible] = useState(false);
+  const [vipCustomerName, setVipCustomerName] = useState<string | null>(null);
+  const [verifyPhoneInput, setVerifyPhoneInput] = useState("");
+  const [isVerifyingPhone, setIsVerifyingPhone] = useState(false);
+  const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // جلب الكوبونات المذاعة عبر السيرفر فور فتح النافذة
+  // جلب الكوبونات المذاعة عبر POST مع التحقق الصارم من قاعدة البيانات (orders)
   useEffect(() => {
     if (!isNotificationsOpen) return;
 
     let isMounted = true;
+    const cleanPhone = userPhone.trim();
+
     const fetchBroadcastCoupons = async () => {
+      if (!cleanPhone) {
+        if (isMounted) {
+          setIsVipEligible(false);
+          setVipCustomerName(null);
+          setBroadcastCoupons([]);
+        }
+        return;
+      }
+
       try {
-        const res = await fetch("/api/coupons/broadcast", { cache: "no-store" });
+        const res = await fetch("/api/coupons/broadcast", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ phone: cleanPhone }),
+        });
         if (!res.ok) return;
-        const data = await res.json();
-        if (isMounted && Array.isArray(data.coupons)) {
-          setBroadcastCoupons(data.coupons as BroadcastCoupon[]);
+        const data = (await res.json()) as {
+          eligible?: boolean;
+          customerName?: string | null;
+          coupons?: BroadcastCoupon[];
+        };
+
+        if (!isMounted) return;
+
+        if (data.eligible && Array.isArray(data.coupons)) {
+          const used = getUsedCoupons();
+          const available = data.coupons.filter(
+            (c) => !used.has(String(c.code || "").trim().toUpperCase())
+          );
+          setIsVipEligible(true);
+          setVipCustomerName(data.customerName || null);
+          setBroadcastCoupons(available);
+        } else {
+          setIsVipEligible(false);
+          setVipCustomerName(null);
+          setBroadcastCoupons([]);
         }
       } catch (err) {
         console.warn("Failed to load broadcast coupons:", err);
       }
     };
 
+    const handleCouponsUpdated = () => {
+      const used = getUsedCoupons();
+      setBroadcastCoupons((prev) =>
+        prev.filter((c) => !used.has(String(c.code || "").trim().toUpperCase()))
+      );
+    };
+
     void fetchBroadcastCoupons();
+    window.addEventListener(COUPONS_UPDATED_EVENT, handleCouponsUpdated);
 
     return () => {
       isMounted = false;
+      window.removeEventListener(COUPONS_UPDATED_EVENT, handleCouponsUpdated);
     };
-  }, [isNotificationsOpen]);
+  }, [isNotificationsOpen, userPhone]);
 
   // إغلاق النافذة بزر Escape
   useEffect(() => {
@@ -90,6 +143,71 @@ export const NotificationModal: React.FC = () => {
 
   if (!isNotificationsOpen) return null;
 
+  // التحقق من أهلية العميل السابق برقم الجوال من قاعدة البيانات
+  const handleVerifyVipPhone = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanInput = verifyPhoneInput.trim();
+    if (!cleanInput || isVerifyingPhone) return;
+
+    setIsVerifyingPhone(true);
+    setVerifyFeedback(null);
+    try {
+      const res = await fetch("/api/coupons/broadcast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ phone: cleanInput }),
+      });
+
+      if (res.status === 429) {
+        setVerifyFeedback(
+          isAr
+            ? "عدد محاولات التحقق كبير حالياً، يرجى الانتظار قليلاً ثم المحاولة مرة أخرى."
+            : "Too many attempts. Please wait a moment and try again."
+        );
+        return;
+      }
+
+      const data = (await res.json()) as {
+        eligible?: boolean;
+        customerName?: string | null;
+        coupons?: BroadcastCoupon[];
+      };
+
+      if (data.eligible) {
+        setUserPhone(cleanInput);
+        if (data.customerName) {
+          setUserName(data.customerName);
+        }
+        const used = getUsedCoupons();
+        const available = Array.isArray(data.coupons)
+          ? data.coupons.filter((c) => !used.has(String(c.code || "").trim().toUpperCase()))
+          : [];
+        setIsVipEligible(true);
+        setVipCustomerName(data.customerName || null);
+        setBroadcastCoupons(available);
+        setVerifyPhoneInput("");
+        setVerifyFeedback(null);
+        royalSound?.playSuccessChime();
+      } else {
+        setIsVipEligible(false);
+        setVipCustomerName(null);
+        setBroadcastCoupons([]);
+        setVerifyFeedback(
+          isAr
+            ? "أهلاً بك في بادَم! ستُفتح لك عروض وكوبونات VIP الحصرية تلقائياً بعد إتمام طلبك الأول."
+            : "Welcome to BADEM! Exclusive VIP offers unlock automatically after your first order."
+        );
+      }
+    } catch {
+      setVerifyFeedback(
+        isAr ? "تعذر التحقق حالياً، يرجى المحاولة لاحقاً." : "Verification failed, please try again."
+      );
+    } finally {
+      setIsVerifyingPhone(false);
+    }
+  };
+
   // نسخ وتطبيق الكوبون في السلة فوراً
   const handleApplyCouponDirectly = async (code: string) => {
     try {
@@ -97,7 +215,7 @@ export const NotificationModal: React.FC = () => {
       setCopiedCode(code);
       royalSound?.playSuccessChime();
 
-      await applyCoupon(code);
+      await applyCoupon(code, userPhone);
 
       setTimeout(() => {
         setIsNotificationsOpen(false);
@@ -221,65 +339,137 @@ export const NotificationModal: React.FC = () => {
         {/* قائمة بطاقات التنبيهات */}
         <div className="p-4 space-y-3 overflow-y-auto no-scrollbar flex-1 overscroll-contain">
           
-          {/* 🌟 1. قسائم الإهداء الملكية المذاعة من لوحة التحكم (VIP Vouchers) */}
-          {broadcastCoupons.map((coupon) => (
-            <div
-              key={coupon.id}
-              className="bg-gradient-to-br from-[#4A0E17] via-[#3B0710] to-[#250308] text-white p-4 sm:p-5 rounded-3xl border border-[#C59B27]/40 shadow-xl space-y-3 relative overflow-hidden animate-in zoom-in-95 duration-200"
-            >
-              <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                <span className="text-[9.5px] bg-[#E5C058]/20 text-[#E5C058] border border-[#E5C058]/35 px-2.5 py-0.5 rounded-full font-black flex items-center gap-1">
-                  <span>{(coupon.badge_text || (isAr ? "عرض حصري" : "VIP Offer")).replace(/\u2728/g, "").trim()}</span>
-                </span>
-                <span className="text-[9px] font-mono tracking-widest text-stone-300 font-bold">
-                  BADEM VIP VOUCHER
-                </span>
-              </div>
-
-              <div className="space-y-0.5">
-                <h4 className="font-black text-sm text-white">
-                  {(coupon.broadcast_title || (isAr ? "قسيمة خصم ملكية خاصة بضيافتكم" : "Royal Courtesy Voucher")).replace(/\u2728/g, "").trim()}
-                </h4>
-                <p className="text-xs text-[#E5C058] font-bold">
-                  {isAr 
-                    ? `خصم ${coupon.discount_percent}% فوري على تشكيلة الحلويات الفاخرة` 
-                    : `Instant ${coupon.discount_percent}% discount on luxury sweets`}
-                </p>
-              </div>
-
-              {/* كود الكوبون وزر التطبيق المباشر في السلة */}
-              <div className="bg-black/35 p-2.5 rounded-2xl border border-white/15 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[#E5C058]" />
-                  <span className="font-mono text-xs font-black tracking-widest text-[#FAF5ED] uppercase select-all">
-                    {coupon.code}
+          {/* 🌟 1. قسائم الإهداء الملكية (لعملاء بادَم السابقين المسجلين في قاعدة البيانات فقط) */}
+          {isVipEligible ? (
+            broadcastCoupons.length > 0 && (
+              <div className="space-y-3">
+                <div className="bg-white/90 border border-[#C59B27]/40 rounded-2xl px-3.5 py-2.5 flex items-center gap-2 text-xs shadow-2xs">
+                  <Crown className="w-4 h-4 text-[#C59B27] shrink-0" />
+                  <span className="font-black text-[#4A0E17]">
+                    {isAr
+                      ? `أهلاً بك يا ${vipCustomerName || "عميلنا العزيز"} — عروضك الحصرية`
+                      : `Welcome back, ${vipCustomerName || "VIP Guest"} — Your Exclusive Offers`}
                   </span>
                 </div>
 
+                {broadcastCoupons.map((coupon) => (
+                  <div
+                    key={coupon.id}
+                    className="bg-gradient-to-br from-[#4A0E17] via-[#3B0710] to-[#250308] text-white p-4 sm:p-5 rounded-3xl border border-[#C59B27]/40 shadow-xl space-y-3 relative overflow-hidden animate-in zoom-in-95 duration-200"
+                  >
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <span className="text-[9.5px] bg-[#E5C058]/20 text-[#E5C058] border border-[#E5C058]/35 px-2.5 py-0.5 rounded-full font-black flex items-center gap-1">
+                        <span>{(coupon.badge_text || (isAr ? "عرض حصري" : "VIP Offer")).replace(/\u2728/g, "").trim()}</span>
+                      </span>
+                      <span className="text-[9px] font-mono tracking-widest text-stone-300 font-bold">
+                        BADEM VIP VOUCHER
+                      </span>
+                    </div>
+
+                    <div className="space-y-0.5">
+                      <h4 className="font-black text-sm text-white">
+                        {(coupon.broadcast_title || (isAr ? "قسيمة خصم ملكية خاصة بضيافتكم" : "Royal Courtesy Voucher")).replace(/\u2728/g, "").trim()}
+                      </h4>
+                      <p className="text-xs text-[#E5C058] font-bold">
+                        {isAr 
+                          ? `خصم ${coupon.discount_percent}% فوري على تشكيلة الحلويات الفاخرة` 
+                          : `Instant ${coupon.discount_percent}% discount on luxury sweets`}
+                      </p>
+                    </div>
+
+                    {/* كود الكوبون وزر التطبيق المباشر في السلة */}
+                    <div className="bg-black/35 p-2.5 rounded-2xl border border-white/15 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-[#E5C058]" />
+                        <span className="font-mono text-xs font-black tracking-widest text-[#FAF5ED] uppercase select-all">
+                          {coupon.code}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleApplyCouponDirectly(coupon.code)}
+                        className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 shadow-md cursor-pointer ${
+                          copiedCode === coupon.code
+                            ? "bg-emerald-600 text-white"
+                            : "bg-gradient-to-r from-[#C59B27] via-[#D8AE38] to-[#C59B27] hover:brightness-110 text-[#4A0E17] active:scale-95"
+                        }`}
+                      >
+                        {copiedCode === coupon.code ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>مطبق في السلة! 🎉</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>تطبيق في السلة 🛍️</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <form
+              onSubmit={handleVerifyVipPhone}
+              className="bg-white p-4 rounded-3xl border border-[#C59B27]/35 shadow-2xs space-y-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#4A0E17] text-[#E5C058] flex items-center justify-center shrink-0">
+                  <Crown className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="text-xs font-black text-[#4A0E17]">
+                    {isAr ? "عميل سابق في بادَم؟" : "Returning BADEM Customer?"}
+                  </h4>
+                  <p className="text-[11px] text-stone-500 font-medium leading-relaxed mt-0.5">
+                    {isAr
+                      ? "أدخل رقم جوالك المسجّل للتحقق من عروض VIP الخاصة بك"
+                      : "Enter your registered phone number to check your exclusive VIP offers"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <Phone className="w-3.5 h-3.5 text-stone-400 absolute top-1/2 -translate-y-1/2 right-3 rtl:right-3 ltr:left-3 pointer-events-none" />
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    value={verifyPhoneInput}
+                    onChange={(e) => {
+                      setVerifyPhoneInput(e.target.value);
+                      if (verifyFeedback) setVerifyFeedback(null);
+                    }}
+                    placeholder="05XXXXXXXX"
+                    className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-stone-800 focus:outline-hidden focus:border-[#4A0E17] rtl:pr-8 ltr:pl-8"
+                  />
+                </div>
                 <button
-                  type="button"
-                  onClick={() => handleApplyCouponDirectly(coupon.code)}
-                  className={`px-3.5 py-1.5 rounded-xl text-[11px] font-black transition-all flex items-center gap-1.5 shadow-md cursor-pointer ${
-                    copiedCode === coupon.code
-                      ? "bg-emerald-600 text-white"
-                      : "bg-gradient-to-r from-[#C59B27] via-[#D8AE38] to-[#C59B27] hover:brightness-110 text-[#4A0E17] active:scale-95"
-                  }`}
+                  type="submit"
+                  disabled={!verifyPhoneInput.trim() || isVerifyingPhone}
+                  className="bg-[#4A0E17] hover:bg-[#36070E] disabled:opacity-40 text-white px-4 py-2 rounded-xl text-xs font-black transition cursor-pointer shrink-0 flex items-center justify-center gap-1.5 min-w-16"
                 >
-                  {copiedCode === coupon.code ? (
-                    <>
-                      <Check className="w-3.5 h-3.5" />
-                      <span>مطبق في السلة! 🎉</span>
-                    </>
+                  {isVerifyingPhone ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : isAr ? (
+                    "تحقق"
                   ) : (
-                    <>
-                      <Copy className="w-3 h-3" />
-                      <span>تطبيق في السلة 🛍️</span>
-                    </>
+                    "Verify"
                   )}
                 </button>
               </div>
-            </div>
-          ))}
+
+              {verifyFeedback && (
+                <p className="text-[11px] font-bold text-[#4A0E17] bg-[#FAF5ED] border border-[#C59B27]/30 rounded-xl px-3 py-2 leading-relaxed">
+                  {verifyFeedback}
+                </p>
+              )}
+            </form>
+          )}
 
           {/* 🌟 2. إشعارات حساب العميل العادية (الطلبات، النقاط) */}
           {notifications.length === 0 && broadcastCoupons.length === 0 ? (

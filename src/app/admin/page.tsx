@@ -2,9 +2,25 @@
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { 
-  ShoppingBag, Layers, Package, ImageIcon, Tag, 
-  Medal, PackagePlus, MessageSquare, RefreshCw, LogOut, Volume2, Loader2, KeyRound, X, CheckCircle2, AlertTriangle
+import {
+  ShoppingBag,
+  Layers,
+  Package,
+  ImageIcon,
+  Tag,
+  Medal,
+  PackagePlus,
+  MessageSquare,
+  RefreshCw,
+  LogOut,
+  Volume2,
+  VolumeX,
+  Loader2,
+  KeyRound,
+  X,
+  CheckCircle2,
+  AlertTriangle,
+  Users,
 } from "lucide-react";
 
 // المكونات الفرعية المستقلة
@@ -17,9 +33,18 @@ import { LoyaltyManager, type LoyaltyRewardItem } from "./LoyaltyManager";
 import { BoxBuilderSettings } from "./BoxBuilderSettings";
 import { ReviewsManager } from "./ReviewsManager";
 import { CustomersManager } from "./CustomersManager";
-import { Users } from "lucide-react"; 
+import { NewOrderAlertModal } from "./NewOrderAlertModal";
 
-type AdminTab = "orders" | "customers" | "categories" | "products" | "banners" | "coupons" | "loyalty" | "box_settings" | "reviews";
+type AdminTab =
+  | "orders"
+  | "customers"
+  | "categories"
+  | "products"
+  | "banners"
+  | "coupons"
+  | "loyalty"
+  | "box_settings"
+  | "reviews";
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -38,6 +63,12 @@ export default function AdminDashboard() {
   const [loyaltyRewards, setLoyaltyRewards] = useState<LoyaltyRewardItem[]>([]);
   const [pointsPerSar, setPointsPerSar] = useState<number>(10);
 
+  // 🔔 حالة نظام التنبيه المستمر للطلبات الجديدة
+  const [pendingAlertOrders, setPendingAlertOrders] = useState<AdminOrder[]>([]);
+  const [isAcceptingOrder, setIsAcceptingOrder] = useState<boolean>(false);
+  const [acceptOrderError, setAcceptOrderError] = useState<string | null>(null);
+  const [isAudioUnlocked, setIsAudioUnlocked] = useState<boolean>(false);
+
   // نافذة تغيير كلمة مرور الإدارة
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -47,7 +78,8 @@ export default function AdminDashboard() {
   const [passwordFeedback, setPasswordFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const knownOrderIdsRef = useRef<Set<string>>(new Set());
+  const notifiedOrderIdsRef = useRef<Set<string>>(new Set());
+  const originalTitleRef = useRef<string>("");
 
   // 🛡️ فحص صلاحية الجلسة عبر السيرفر (كوكي موقّع HttpOnly)
   useEffect(() => {
@@ -73,10 +105,12 @@ export default function AdminDashboard() {
     };
   }, [router]);
 
-  // نغمة التنبيه للطلبات الجديدة
+  // 🔔 نغمة جرس ملكية مزدوجة للطلبات الجديدة (Web Audio API)
   const playLuxuryOrderAlert = useCallback(() => {
     try {
-      const AudioCtxClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtxClass =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtxClass) return;
 
       if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
@@ -84,28 +118,119 @@ export default function AdminDashboard() {
       }
 
       const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") ctx.resume();
+      if (ctx.state === "suspended") {
+        void ctx.resume();
+      }
+      if (ctx.state !== "running") return;
 
       const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
 
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(587.33, now);
-      osc.frequency.exponentialRampToValueAtTime(880, now + 0.15);
+      const playChime = (startOffset: number, freqStart: number, freqEnd: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
 
-      gain.gain.setValueAtTime(0.3, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freqStart, now + startOffset);
+        osc.frequency.exponentialRampToValueAtTime(freqEnd, now + startOffset + 0.14);
 
-      osc.connect(gain);
-      gain.connect(ctx.destination);
+        gain.gain.setValueAtTime(0.001, now + startOffset);
+        gain.gain.linearRampToValueAtTime(0.32, now + startOffset + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + 0.85);
 
-      osc.start(now);
-      osc.stop(now + 1.2);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + 0.88);
+      };
+
+      // رنّتان متتاليتان واضحتان وفخمتان
+      playChime(0, 587.33, 880);
+      playChime(0.26, 880, 1174.66);
     } catch (e) {
       console.warn("Audio trigger error:", e);
     }
   }, []);
+
+  // 🔓 فك حظر الصوت في المتصفح وطلب صلاحية إشعارات سطح المكتب
+  const unlockAudio = useCallback(
+    (playTestTone = false) => {
+      try {
+        const AudioCtxClass =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtxClass) {
+          if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+            audioCtxRef.current = new AudioCtxClass();
+          }
+          const ctx = audioCtxRef.current;
+          void ctx.resume().then(() => {
+            if (ctx.state === "running") {
+              setIsAudioUnlocked(true);
+              if (playTestTone) playLuxuryOrderAlert();
+            }
+          });
+        }
+        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+          void Notification.requestPermission();
+        }
+      } catch {
+        // تجاوز صامت
+      }
+    },
+    [playLuxuryOrderAlert]
+  );
+
+  // فك حظر الصوت تلقائياً مع أول نقرة أو لمسة للأدمن داخل اللوحة
+  useEffect(() => {
+    if (!isAuthenticated || isAudioUnlocked) return;
+    const handleFirstInteraction = () => unlockAudio(false);
+    window.addEventListener("pointerdown", handleFirstInteraction, { once: true });
+    window.addEventListener("keydown", handleFirstInteraction, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", handleFirstInteraction);
+      window.removeEventListener("keydown", handleFirstInteraction);
+    };
+  }, [isAuthenticated, isAudioUnlocked, unlockAudio]);
+
+  // 🔁 تكرار الجرس كل 2.8 ثانية ولا يتوقف إلا عندما تصبح الطلبات المعلّقة = 0
+  useEffect(() => {
+    if (pendingAlertOrders.length === 0) return;
+
+    playLuxuryOrderAlert();
+    const alarmTimer = setInterval(() => {
+      playLuxuryOrderAlert();
+    }, 2800);
+
+    return () => clearInterval(alarmTimer);
+  }, [pendingAlertOrders.length, isAudioUnlocked, playLuxuryOrderAlert]);
+
+  // 🔴 وميض عنوان التبويب في المتصفح أثناء وجود طلبات بانتظار القبول
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (!originalTitleRef.current) {
+      originalTitleRef.current = document.title || "لوحة تحكم بادم";
+    }
+
+    if (pendingAlertOrders.length === 0) {
+      document.title = originalTitleRef.current;
+      return;
+    }
+
+    let toggle = false;
+    const count = pendingAlertOrders.length;
+    const titleTimer = setInterval(() => {
+      toggle = !toggle;
+      document.title = toggle
+        ? `🔴 (${count}) طلب جديد! | متجر بادم`
+        : `🔔 بانتظار الموافقة (${count}) | بادم`;
+    }, 1000);
+
+    return () => {
+      clearInterval(titleTimer);
+      document.title = originalTitleRef.current;
+    };
+  }, [pendingAlertOrders.length]);
 
   // جلب البيانات من السيرفر عبر API الإدارة المحمي
   const fetchData = useCallback(async () => {
@@ -136,44 +261,106 @@ export default function AdminDashboard() {
     }
   }, [router]);
 
-  // التحديث الأولي وفحص الطلبات الجديدة دورياً عبر الصفحة الأولى من API الإدارة المحمي
+  // 📡 فحص الطلبات المعلّقة (pending) عبر API الإدارة المحمي
+  const checkPendingOrders = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/orders?page=1&pageSize=10&status=pending", {
+        cache: "no-store",
+      });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (!res.ok) return;
+
+      const data = await res.json();
+      if (typeof data.totalAllOrders === "number") {
+        setOrdersTotalCount(data.totalAllOrders);
+      }
+
+      if (Array.isArray(data.orders)) {
+        const pendingList = (data.orders as AdminOrder[]).filter(
+          (o) => !o.status || o.status === "pending"
+        );
+
+        const newlyArrived = pendingList.filter((o) => !notifiedOrderIdsRef.current.has(o.id));
+        if (newlyArrived.length > 0) {
+          newlyArrived.forEach((o) => notifiedOrderIdsRef.current.add(o.id));
+          setOrdersRefreshKey((k) => k + 1);
+
+          // إشعار سطح المكتب إذا كانت الصلاحية ممنوحة
+          if (
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            const first = newlyArrived[0];
+            new Notification("🔔 طلب جديد في متجر بادم!", {
+              body: `طلب #${first.id} من ${first.customer_name || "عميل جديد"}`,
+              icon: "/icon-192.png",
+              tag: first.id,
+            });
+          }
+        }
+
+        setPendingAlertOrders(pendingList);
+      }
+    } catch {
+      // تجاوز صامت عند تذبذب الشبكة
+    }
+  }, [router]);
+
+  // التحديث الأولي + الفحص الذكي كل 8 ثوانٍ + الفحص الفوري عند العودة للتبويب
   useEffect(() => {
     if (!isAuthenticated) return;
 
-    void fetchData();
+    const initialTimer = setTimeout(() => {
+      void fetchData();
+      void checkPendingOrders();
+    }, 0);
 
-    const pollInterval = setInterval(async () => {
-      try {
-        const res = await fetch("/api/admin/orders?page=1&pageSize=10", { cache: "no-store" });
-        if (res.status === 401) {
-          router.replace("/login");
-          return;
-        }
-        if (!res.ok) return;
-        const data = await res.json();
-        if (typeof data.totalAllOrders === "number") {
-          setOrdersTotalCount(data.totalAllOrders);
-        }
-        if (Array.isArray(data.orders)) {
-          const latestOrders = data.orders as AdminOrder[];
-          const hasNewOrder =
-            knownOrderIdsRef.current.size > 0 &&
-            latestOrders.some((o) => !knownOrderIdsRef.current.has(o.id));
-          latestOrders.forEach((o) => knownOrderIdsRef.current.add(o.id));
-          if (hasNewOrder) {
-            setOrdersRefreshKey((k) => k + 1);
-            playLuxuryOrderAlert();
-          }
-        }
-      } catch {
-        // تجاوز صامت
+    const pollInterval = setInterval(() => {
+      void checkPendingOrders();
+    }, 8000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void checkPendingOrders();
       }
-    }, 25000);
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
+      clearTimeout(initialTimer);
       clearInterval(pollInterval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [isAuthenticated, fetchData, playLuxuryOrderAlert, router]);
+  }, [isAuthenticated, fetchData, checkPendingOrders]);
+
+  // ✅ قبول الطلب: تغيير حالته إلى baking وإزالة التنبيه وإيقاف الصوت
+  const handleAcceptPendingOrder = useCallback(async (orderId: string) => {
+    setIsAcceptingOrder(true);
+    setAcceptOrderError(null);
+    try {
+      const res = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: orderId, status: "baking" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "تعذر تحديث حالة الطلب، حاول مرة أخرى.");
+      }
+
+      setPendingAlertOrders((prev) => prev.filter((o) => o.id !== orderId));
+      setOrdersRefreshKey((k) => k + 1);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "تعذر قبول الطلب، تحقق من الاتصال.";
+      setAcceptOrderError(msg);
+    } finally {
+      setIsAcceptingOrder(false);
+    }
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -244,25 +431,36 @@ export default function AdminDashboard() {
   return (
     <div className="min-h-screen bg-[#FAF5ED] text-[#2D2321] p-4 md:p-8 font-sans pb-24 select-none">
       <div className="max-w-6xl mx-auto space-y-6">
-        
         {/* شريط العنوان والعمليات العلوي */}
         <div className="bg-[#4A0E17] text-white p-6 rounded-3xl shadow-xl flex flex-wrap items-center justify-between gap-4 border border-[#C59B27]/30">
           <div>
-            <span className="text-[10px] tracking-widest text-[#E5C058] font-black uppercase font-brand">BADEM MASTER CONTROL</span>
+            <span className="text-[10px] tracking-widest text-[#E5C058] font-black uppercase font-brand">
+              BADEM MASTER CONTROL
+            </span>
             <h1 className="text-2xl font-black text-white mt-1">لوحة تحكم المتجر وقواعد البيانات</h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center flex-wrap gap-2">
+            {/* زر حالة وتفعيل جرس الطلبات */}
             <button
               type="button"
-              onClick={playLuxuryOrderAlert}
-              title="تجربة صوت التنبيه"
-              className="p-2.5 bg-white/10 text-[#E5C058] rounded-xl cursor-pointer hover:bg-white/20 active:scale-90 transition"
+              onClick={() => unlockAudio(true)}
+              title={isAudioUnlocked ? "تجربة صوت الجرس" : "اضغط لتفعيل صوت تنبيه الطلبات"}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer active:scale-95 transition border ${
+                isAudioUnlocked
+                  ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30"
+                  : "bg-amber-400 text-[#32060B] border-amber-300 animate-pulse hover:bg-amber-300"
+              }`}
             >
-              <Volume2 className="w-4 h-4" />
+              {isAudioUnlocked ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              <span>{isAudioUnlocked ? "الجرس مفعّل" : "فعّل صوت الطلبات"}</span>
             </button>
+
             <button
               type="button"
-              onClick={fetchData}
+              onClick={() => {
+                void fetchData();
+                void checkPendingOrders();
+              }}
               disabled={loading}
               className="flex items-center gap-2 bg-white/10 text-white px-4 py-2 rounded-xl text-xs font-bold cursor-pointer hover:bg-white/20 active:scale-95 transition"
             >
@@ -327,59 +525,45 @@ export default function AdminDashboard() {
           })}
         </div>
 
-        {/* 🌟 استدعاء التبويبات المستقلة بنظافة تامة وبدون أي كود مكرر */}
+        {/* استدعاء التبويبات المستقلة */}
         <main>
           {activeTab === "orders" && (
-            <OrdersManager 
-              productsCount={products.length} 
-              couponsCount={coupons.length} 
+            <OrdersManager
+              productsCount={products.length}
+              couponsCount={coupons.length}
               refreshKey={ordersRefreshKey}
               onTotalCountChange={setOrdersTotalCount}
-              fetchData={fetchData} 
+              fetchData={fetchData}
             />
           )}
-{/* 👈 أضف هذا التبويب الجديد */}
-  {activeTab === "customers" && (
-    <CustomersManager />
-  )}
+
+          {activeTab === "customers" && <CustomersManager />}
 
           {activeTab === "categories" && (
-            <CategoriesManager 
-              categories={categories} 
-              fetchData={fetchData} 
-            />
+            <CategoriesManager categories={categories} fetchData={fetchData} />
           )}
 
           {activeTab === "products" && (
-            <ProductsManager 
-              products={products} 
-              categories={categories} 
-              fetchData={fetchData} 
-              setProducts={setProducts} 
+            <ProductsManager
+              products={products}
+              categories={categories}
+              fetchData={fetchData}
+              setProducts={setProducts}
             />
           )}
 
           {activeTab === "banners" && (
-            <BannersManager 
-              banners={banners} 
-              categories={categories} 
-              fetchData={fetchData} 
-            />
+            <BannersManager banners={banners} categories={categories} fetchData={fetchData} />
           )}
 
-          {activeTab === "coupons" && (
-            <CouponsManager 
-              coupons={coupons} 
-              fetchData={fetchData} 
-            />
-          )}
+          {activeTab === "coupons" && <CouponsManager coupons={coupons} fetchData={fetchData} />}
 
           {activeTab === "loyalty" && (
-            <LoyaltyManager 
-              loyaltyRewards={loyaltyRewards} 
-              pointsPerSar={pointsPerSar} 
-              setPointsPerSar={setPointsPerSar} 
-              fetchData={fetchData} 
+            <LoyaltyManager
+              loyaltyRewards={loyaltyRewards}
+              pointsPerSar={pointsPerSar}
+              setPointsPerSar={setPointsPerSar}
+              fetchData={fetchData}
             />
           )}
 
@@ -395,8 +579,17 @@ export default function AdminDashboard() {
             </div>
           )}
         </main>
-
       </div>
+
+      {/* 🔔 نافذة التنبيه المستمر للطلبات الجديدة (تظهر فوق أي تبويب) */}
+      <NewOrderAlertModal
+        orders={pendingAlertOrders}
+        isAccepting={isAcceptingOrder}
+        acceptError={acceptOrderError}
+        isAudioUnlocked={isAudioUnlocked}
+        onUnlockAudio={() => unlockAudio(true)}
+        onAccept={handleAcceptPendingOrder}
+      />
 
       {/* 🔐 نافذة تغيير كلمة مرور الإدارة */}
       {isPasswordModalOpen && (
@@ -415,7 +608,9 @@ export default function AdminDashboard() {
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-[#4A0E17]">تغيير كلمة مرور الإدارة</h3>
-                  <p className="text-[10px] text-stone-400">تشفير آمن بـ scrypt وتحديث فوري في قاعدة البيانات</p>
+                  <p className="text-[10px] text-stone-400">
+                    تشفير آمن بـ scrypt وتحديث فوري في قاعدة البيانات
+                  </p>
                 </div>
               </div>
               <button
@@ -441,7 +636,9 @@ export default function AdminDashboard() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">كلمة المرور الجديدة (8 أحرف على الأقل):</label>
+                <label className="block text-xs font-bold text-stone-700 mb-1">
+                  كلمة المرور الجديدة (8 أحرف على الأقل):
+                </label>
                 <input
                   type="password"
                   required

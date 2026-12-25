@@ -10,6 +10,7 @@ import React, {
   useRef,
 } from "react";
 import { CartItem } from "@/types";
+import { useUser } from "@/context/UserContext";
 
 export interface FlyingItem {
   id: string;
@@ -38,7 +39,7 @@ interface CartContextType {
   totalAmount: number;
   couponCode: string;
   couponMessage: { text: string; isError: boolean } | null;
-  applyCoupon: (code: string) => Promise<void>;
+  applyCoupon: (code: string, phoneOverride?: string) => Promise<void>;
   removeCoupon: () => void;
 }
 
@@ -47,6 +48,7 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 const CART_STORAGE_KEY = "badem_cart_items";
 
 export const CartProvider = ({ children }: { children: React.ReactNode }) => {
+  const { userPhone } = useUser();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartLoaded, setIsCartLoaded] = useState(false);
   const [flyingItems, setFlyingItems] = useState<FlyingItem[]>([]);
@@ -143,7 +145,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   }, [isCouponBelowMin, couponMinAmount, rawCouponMessage]);
 
   const discountAmount = useMemo(() => {
-    return (subtotal * discountPercent) / 100;
+    return Number(((subtotal * discountPercent) / 100).toFixed(2));
   }, [subtotal, discountPercent]);
 
   // 🚚 توحيد رسوم التوصيل التقديرية مع الفاتورة المعتمدة (35 ر.س)
@@ -286,24 +288,29 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
 
   // فحص وتطبيق الكوبون عبر السيرفر (بدون كشف جدول coupons للمتصفح)
   const applyCoupon = useCallback(
-    async (code: string) => {
+    async (code: string, phoneOverride?: string) => {
       const cleanCode = code.trim().toUpperCase();
       if (!cleanCode) return;
 
-      setCouponCode(cleanCode);
+      const phoneToSend = (phoneOverride ?? userPhone).trim();
 
       try {
         const res = await fetch("/api/coupons/validate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code: cleanCode, subtotal }),
+          body: JSON.stringify({
+            code: cleanCode,
+            subtotal,
+            ...(phoneToSend ? { phone: phoneToSend } : {}),
+          }),
         });
 
         const data = await res.json();
 
         if (!res.ok || !data.valid) {
+          setCouponCode("");
           setRawDiscountPercent(0);
-          setCouponMinAmount(data.min_order_amount ? Number(data.min_order_amount) : null);
+          setCouponMinAmount(null);
           setRawCouponMessage({
             text: data.message || "كود الخصم غير صالح أو تم إيقافه ❌",
             isError: true,
@@ -312,6 +319,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         }
 
         const minOrder = Number(data.min_order_amount) || 0;
+        setCouponCode(String(data.code || cleanCode).trim().toUpperCase());
         setCouponMinAmount(minOrder > 0 ? minOrder : null);
         setRawDiscountPercent(Number(data.discount_percent) || 0);
         setRawCouponMessage({
@@ -320,12 +328,13 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         });
       } catch (err) {
         console.error("Coupon verification error:", err);
+        setCouponCode("");
         setRawDiscountPercent(0);
         setCouponMinAmount(null);
         setRawCouponMessage({ text: "تعذر التحقق من كود الخصم حالياً", isError: true });
       }
     },
-    [subtotal]
+    [subtotal, userPhone]
   );
 
   const contextValue = useMemo(

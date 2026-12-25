@@ -29,6 +29,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
 import { useUser } from "@/context/UserContext";
 import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
+import { markCouponAsUsed } from "@/lib/usedCoupons";
 
 // 📱 رقم الواتساب الرسمي المعتمد للمتجر
 const STORE_WHATSAPP_NUMBER = "966592320106";
@@ -78,10 +79,15 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
   const detailsFormId = useId();
 
   // استدعاء بيانات السلة
-  const { cart = [], clearCart, setIsCartOpen } = useCart();
-  const cartContext = useCart() as unknown as Record<string, unknown>;
-  const appliedCouponCode = (cartContext.appliedCoupon || cartContext.couponCode || cartContext.coupon || "") as string;
-  const discountAmount = Number(cartContext.discountAmount) || 0;
+  const {
+    cart = [],
+    clearCart,
+    setIsCartOpen,
+    couponCode: appliedCouponCode,
+    discountAmount,
+    subtotal: cartSubtotal,
+    removeCoupon,
+  } = useCart();
 
   // نمط الاستلام: توصيل (35 ر.س) أو استلام من الفرع (0 ر.س مجاناً)
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("delivery");
@@ -113,7 +119,7 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
     );
   }, [cart]);
 
-  const subtotal = Number(cartContext.subtotal) || rawSubtotal;
+  const subtotal = Number(cartSubtotal) || rawSubtotal;
 
   // 🛡️ استدعاء المحرك المالي الموحد لحساب الفاتورة بدقة قطعية
   const liveFinancials = useMemo(() => {
@@ -306,8 +312,10 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
     setTimeout(() => setCopiedField(null), 2500);
   };
 
-  const validateCouponSecurity = async (phoneToCheck: string): Promise<boolean> => {
-    if (!appliedCouponCode) return true;
+  const validateCouponSecurity = async (
+    phoneToCheck: string
+  ): Promise<{ valid: boolean; message?: string }> => {
+    if (!appliedCouponCode) return { valid: true };
 
     try {
       const res = await fetch("/api/coupons/validate", {
@@ -322,17 +330,22 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
       const data = await res.json();
 
       if (!res.ok || !data.valid) {
-        setCouponWarning(
-          data.message || (isAr ? "عذراً، هذا الكوبون غير صالح أو تم إيقافه ❌" : "This coupon is no longer active ❌")
-        );
-        return false;
+        const msg =
+          data.message ||
+          (isAr ? "عذراً، هذا الكوبون غير صالح أو تم إيقافه ❌" : "This coupon is no longer active ❌");
+        setCouponWarning(msg);
+        return { valid: false, message: msg };
       }
 
       setCouponWarning(null);
-      return true;
+      return { valid: true };
     } catch (e) {
       console.error("Coupon validation error:", e);
-      return true;
+      const errMsg = isAr
+        ? "تعذر التحقق من صلاحية الكوبون حالياً، يرجى التحقق من الاتصال والمحاولة مرة أخرى."
+        : "Could not verify the coupon right now. Please check your connection and try again.";
+      setCouponWarning(errMsg);
+      return { valid: false, message: errMsg };
     }
   };
 
@@ -362,24 +375,19 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
     setUserName(customerName.trim());
     setUserPhone(phone.trim());
 
-    const isValid = await validateCouponSecurity(phone.trim());
+    const validation = await validateCouponSecurity(phone.trim());
 
-    if (!isValid) {
-      const rejectionReason = couponWarning || (isAr ? "كود الخصم غير صالح أو لم يعد مستوفياً للشروط." : "Coupon is invalid.");
+    if (!validation.valid) {
+      const rejectionReason =
+        validation.message ||
+        (isAr ? "كود الخصم غير صالح أو لم يعد مستوفياً للشروط." : "Coupon is invalid.");
       alert(
         isAr
           ? `⚠️ تنبيه:\n${rejectionReason}\n\nسيتم الآن إزالة الكوبون ومتابعة الطلب بالسعر الأساسي.`
           : `⚠️ Notice:\n${rejectionReason}\n\nThe coupon will be removed to proceed.`
       );
 
-      try {
-        if (typeof (cartContext as { removeCoupon?: () => void })?.removeCoupon === "function") {
-          (cartContext as { removeCoupon: () => void }).removeCoupon();
-        }
-      } catch (err) {
-        console.error("Error clearing invalid coupon:", err);
-      }
-
+      removeCoupon();
       setCouponWarning(null);
       return;
     }
@@ -414,7 +422,10 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
       : "";
 
     const notesText = notes ? `\n📝 *ملاحظات خاصة:* ${notes}\n` : "";
-    const couponText = appliedCouponCode ? `\n🏷️ *كود الخصم المطبق:* ${appliedCouponCode} (خصم: ${verifiedDisc.toFixed(2)} ر.س)\n` : "";
+    const couponText =
+      appliedCouponCode && verifiedDisc > 0
+        ? `\n🏷️ *كود الخصم المطبق:* ${appliedCouponCode} (خصم: ${verifiedDisc.toFixed(2)} ر.س)\n`
+        : "";
 
     const payMethodTitle =
       paymentMethod === "bank_transfer"
@@ -498,6 +509,11 @@ ${payMethodTitle}
 
       const { orderId: generatedId, financials, verifiedItems } = result;
       setOrderId(generatedId);
+
+      // إخفاء الكوبون من جرس الإشعارات لدى هذا العميل فور استخدامه بخصم فعلي
+      if (appliedCouponCode && Number(financials.discount) > 0) {
+        markCouponAsUsed(appliedCouponCode);
+      }
 
       // صياغة وتجهيز رسالة الواتساب الفاخرة بالبيانات الموثقة من السيرفر
       const waUrl = createWhatsAppUrl(

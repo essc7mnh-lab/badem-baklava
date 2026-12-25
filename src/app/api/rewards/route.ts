@@ -10,8 +10,19 @@ function normalizeSaPhone(phone: string): string {
   return digits;
 }
 
+const REWARDS_GET_RATE_LIMIT = {
+  keyPrefix: "rewards_get",
+  limit: 20,
+  windowSeconds: 5 * 60,
+} as const;
+
 export async function GET(req: NextRequest) {
   try {
+    const rl = await checkRateLimit(req, REWARDS_GET_RATE_LIMIT);
+    if (!rl.allowed) {
+      return rateLimitExceededResponse(rl.retryAfterSeconds);
+    }
+
     const rawPhone = req.nextUrl.searchParams.get("phone")?.trim() || "";
     const normPhone = normalizeSaPhone(rawPhone);
     const supabase = getSupabaseAdmin();

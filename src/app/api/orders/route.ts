@@ -500,6 +500,16 @@ export async function POST(req: NextRequest) {
     });
 
     if (rpcError) {
+      const rpcMsg = String(rpcError.message || "");
+      const couponMarker = "COUPON_INVALID:";
+      const markerIndex = rpcMsg.indexOf(couponMarker);
+      if (markerIndex !== -1) {
+        const cleanArabicReason =
+          rpcMsg.slice(markerIndex + couponMarker.length).trim() ||
+          "كود الخصم غير صالح أو لم يعد مستوفياً للشروط.";
+        return NextResponse.json({ error: cleanArabicReason }, { status: 400 });
+      }
+
       console.error("place_order_atomic RPC error:", rpcError);
       return NextResponse.json(
         { error: "تعذر إتمام الطلب حالياً، يرجى المحاولة مرة أخرى." },

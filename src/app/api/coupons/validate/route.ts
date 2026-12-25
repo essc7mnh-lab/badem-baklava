@@ -1,14 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { checkRateLimit, RATE_LIMITS, rateLimitExceededResponse } from "@/lib/rateLimit";
+import { normalizeSaPhone, getSaPhoneVariants } from "@/lib/phoneUtils";
 
-function normalizeSaPhone(phone: string): string {
-  const digits = phone.replace(/[^0-9]/g, "");
-  if (digits.startsWith("00966")) return "0" + digits.slice(5);
-  if (digits.startsWith("966")) return "0" + digits.slice(3);
-  if (digits.startsWith("5") && digits.length === 9) return "0" + digits;
-  return digits;
-}
+const COUPON_CODE_REGEX = /^[A-Z0-9_-]{2,40}$/;
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,11 +29,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (!COUPON_CODE_REGEX.test(cleanCode)) {
+      return NextResponse.json(
+        { valid: false, message: "صيغة كود الخصم غير صالحة." },
+        { status: 400 }
+      );
+    }
+
     const supabase = getSupabaseAdmin();
     const { data: coupon, error } = await supabase
       .from("coupons")
-      .select("code, discount_percent, is_active, is_used, expires_at, max_uses, used_count, min_order_amount, one_per_customer")
-      .ilike("code", cleanCode)
+      .select(
+        "code, discount_percent, is_active, is_used, is_broadcast, expires_at, max_uses, used_count, min_order_amount, one_per_customer"
+      )
+      .eq("code", cleanCode)
       .maybeSingle();
 
     if (error || !coupon || coupon.is_active === false || coupon.is_used === true) {
@@ -46,6 +50,44 @@ export async function POST(req: NextRequest) {
         valid: false,
         message: "كود الخصم غير صالح أو تم إيقافه ❌",
       });
+    }
+
+    if (coupon.is_broadcast === true) {
+      const variants = getSaPhoneVariants(rawPhone);
+      if (variants.length === 0) {
+        return NextResponse.json(
+          {
+            valid: false,
+            message: "هذا الكوبون حصري لعملاء بادم المسجلين سابقاً — يرجى إدخال رقم جوالك المسجّل أولاً.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const { data: priorOrders, error: priorOrdersError } = await supabase
+        .from("orders")
+        .select("id")
+        .in("customer_phone", variants)
+        .or("status.is.null,status.neq.cancelled")
+        .limit(1);
+
+      if (priorOrdersError) {
+        console.error("Broadcast eligibility lookup error:", priorOrdersError);
+        return NextResponse.json(
+          { valid: false, message: "تعذر التحقق من أهلية الكوبون حالياً" },
+          { status: 500 }
+        );
+      }
+
+      if (!priorOrders || priorOrders.length === 0) {
+        return NextResponse.json(
+          {
+            valid: false,
+            message: "عذراً، هذا الكوبون حصري لعملاء بادم السابقين والمسجلين فقط ولا يتاح للطلب الأول.",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
@@ -73,15 +115,25 @@ export async function POST(req: NextRequest) {
 
     if (coupon.one_per_customer && rawPhone) {
       const normPhone = normalizeSaPhone(rawPhone);
-      const { data: pastOrders } = await supabase
+      const exactCode = String(coupon.code || cleanCode).trim().toUpperCase();
+      const { data: pastOrders, error: pastOrdersError } = await supabase
         .from("orders")
-        .select("customer_phone, coupon_code, notes");
+        .select("customer_phone, coupon_code, notes")
+        .or(`coupon_code.eq.${exactCode},notes.ilike.%[Coupon: ${exactCode}]%`);
+
+      if (pastOrdersError) {
+        console.error("Coupon usage lookup error:", pastOrdersError);
+        return NextResponse.json(
+          { valid: false, message: "تعذر التحقق من سجل استخدام الكوبون حالياً" },
+          { status: 500 }
+        );
+      }
 
       const hasUsedBefore = (pastOrders || []).some((ord) => {
         if (normalizeSaPhone(String(ord.customer_phone || "")) !== normPhone) return false;
         const usedCode = String(ord.coupon_code || "").trim().toUpperCase();
         const notesStr = String(ord.notes || "").toUpperCase();
-        return usedCode === cleanCode || notesStr.includes(`[COUPON: ${cleanCode}]`);
+        return usedCode === exactCode || notesStr.includes(`[COUPON: ${exactCode}]`);
       });
 
       if (hasUsedBefore) {
@@ -92,12 +144,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const safeDiscountPercent = Math.min(100, Math.max(0, Number(coupon.discount_percent) || 0));
+
     return NextResponse.json({
       valid: true,
       code: coupon.code,
-      discount_percent: Number(coupon.discount_percent) || 0,
+      discount_percent: safeDiscountPercent,
       min_order_amount: minOrder > 0 ? minOrder : null,
-      message: `تم تطبيق خصم ${coupon.discount_percent}% بنجاح!`,
+      message: `تم تطبيق خصم ${safeDiscountPercent}% بنجاح!`,
     });
   } catch (err) {
     console.error("Coupon validate error:", err);

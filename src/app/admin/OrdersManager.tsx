@@ -1,15 +1,22 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { 
-  ShoppingBag, Printer, X, Download, 
-  Phone, MapPin, User, Gift, ExternalLink, 
-  Trash2, Pencil, CheckCircle2, Loader2, Search, Filter, Truck, Store,
-  MessageCircle, Copy, Check, ChevronRight, ChevronLeft
+import {
+  ShoppingBag,
+  Printer,
+  X,
+  Download,
+  CheckCircle2,
+  Loader2,
+  Search,
+  Filter,
+  ChevronRight,
+  ChevronLeft,
 } from "lucide-react";
 import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
 import { sanitizeExcelCell } from "@/lib/excelExport";
 import { AdminStats } from "./AdminStats";
+import { OrderCard } from "./OrderCard";
 
 const TRUSTED_MAPS_REGEX = /^https:\/\/(www\.)?google\.com\/maps\?q=-?\d+(\.\d+)?,-?\d+(\.\d+)?$/;
 
@@ -49,6 +56,7 @@ export interface AdminOrder {
   discount_amount?: number | string;
   delivery_fee?: number | string;
   total_amount: number | string;
+  coupon_code?: string | null;
   payment_method?: string;
   status?: string;
   created_at?: string;
@@ -125,7 +133,10 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
   }, [page, statusFilter, debouncedSearch, onTotalCountChange]);
 
   useEffect(() => {
-    void loadOrdersPage();
+    const timer = setTimeout(() => {
+      void loadOrdersPage();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadOrdersPage, refreshKey]);
 
   const filteredOrders = orders;
@@ -346,20 +357,6 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
     URL.revokeObjectURL(url);
   };
 
-  // شارة مظهر حالة الطلب
-  const getStatusBadge = (status?: string) => {
-    switch (status) {
-      case "baking":
-        return { label: "🔥 في الفرن والتجهيز", cls: "bg-orange-50 text-orange-800 border-orange-200" };
-      case "delivering":
-        return { label: "🚚 مع المندوب", cls: "bg-blue-50 text-blue-800 border-blue-200" };
-      case "completed":
-        return { label: "✅ مكتمل ومسلم", cls: "bg-emerald-50 text-emerald-800 border-emerald-200" };
-      case "pending":
-      default:
-        return { label: "⏳ قيد الانتظار", cls: "bg-amber-50 text-amber-800 border-amber-200" };
-    }
-  };
 
   return (
     <div className="space-y-6 select-none">
@@ -457,265 +454,19 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
             )}
           </div>
         ) : (
-          filteredOrders.map((ord) => {
-            const badge = getStatusBadge(ord.status);
-            const fin = calculateOrderFinancials(ord);
-
-            return (
-              <div key={ord.id} className="bg-white rounded-3xl border border-stone-200/90 shadow-2xs overflow-hidden transition hover:border-[#4A0E17]/30">
-                
-                {/* رأس البطاقة */}
-                <div className="bg-[#FAF5ED] px-5 sm:px-6 py-4 border-b border-stone-200/60 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="font-mono text-sm font-black text-[#4A0E17] bg-white px-3 py-1 rounded-xl border border-stone-200 shadow-2xs">
-                      #{ord.id}
-                    </span>
-
-                    <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shadow-2xs ${badge.cls}`}>
-                      {badge.label}
-                    </span>
-
-                    {/* نوع الاستلام */}
-                    <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2.5 py-0.5 rounded-full border ${
-                      fin.isPickup 
-                        ? "bg-emerald-50 text-emerald-800 border-emerald-200" 
-                        : "bg-blue-50 text-blue-800 border-blue-200"
-                    }`}>
-                      {fin.isPickup ? <Store className="w-3 h-3" /> : <Truck className="w-3 h-3" />}
-                      <span>{fin.isPickup ? "استلام من الفرع" : "توصيل للمنزل"}</span>
-                    </span>
-
-                    {ord.is_gift && (
-                      <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-900 text-[10px] font-black px-2.5 py-0.5 rounded-full border border-amber-300/50">
-                        <Gift className="w-3 h-3 text-amber-700" />
-                        <span>طلب إهداء ملكي</span>
-                      </span>
-                    )}
-
-                    <span className="text-[11px] text-stone-400 font-medium">
-                      {ord.created_at ? new Date(ord.created_at).toLocaleString("ar-SA") : ""}
-                    </span>
-                  </div>
-
-                  {/* أزرار العمليات السريعة */}
-                  <div className="flex items-center flex-wrap gap-2">
-                    
-                    {/* 1. زر مراسلة العميل بالواتساب */}
-                    <button
-                      type="button"
-                      onClick={() => handleOpenCustomerWhatsApp(ord)}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition active:scale-95"
-                      title="مراسلة العميل بالواتساب بحالة الطلب"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>واتساب</span>
-                    </button>
-
-                    {/* 2. زر نسخ بيانات المندوب */}
-                    {!fin.isPickup && (
-                      <button
-                        type="button"
-                        onClick={() => handleCopyCourierDetails(ord)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition active:scale-95 border ${
-                          copiedCourierId === ord.id
-                            ? "bg-emerald-600 text-white border-emerald-600"
-                            : "bg-[#FAF5ED] hover:bg-amber-100/60 text-amber-900 border-amber-200"
-                        }`}
-                        title="نسخ ملخص كامل لإرساله للمندوب"
-                      >
-                        {copiedCourierId === ord.id ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-white" />
-                            <span>تم النسخ!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5 text-[#C59B27]" />
-                            <span>بيانات المندوب</span>
-                          </>
-                        )}
-                      </button>
-                    )}
-
-                    {/* زر تعديل الطلب */}
-                    <button
-                      type="button"
-                      onClick={() => setEditingOrder({ ...ord })}
-                      className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200/80 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition active:scale-95"
-                    >
-                      <Pencil className="w-3.5 h-3.5 text-blue-600" />
-                      <span>تعديل</span>
-                    </button>
-
-                    {/* زر طباعة الفاتورة */}
-                    <button 
-                      type="button"
-                      onClick={() => setSelectedOrderForPrint(ord)} 
-                      className="px-3 py-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl text-xs font-bold flex items-center gap-1.5 text-stone-700 shadow-2xs cursor-pointer transition active:scale-95"
-                    >
-                      <Printer className="w-3.5 h-3.5 text-[#C59B27]" />
-                      <span>طباعة</span>
-                    </button>
-
-                    {/* زر حذف الطلب */}
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteOrder(ord.id)}
-                      className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200/80 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition active:scale-95"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-red-600" />
-                      <span>حذف</span>
-                    </button>
-
-                    {/* تغيير حالة الطلب */}
-                    <select
-                      value={ord.status || "pending"}
-                      onChange={(e) => handleUpdateOrderStatus(ord.id, e.target.value)}
-                      className="bg-white border border-stone-200 rounded-xl px-3 py-1.5 text-xs font-bold text-stone-800 focus:outline-hidden shadow-2xs cursor-pointer"
-                    >
-                      <option value="pending">⏳ قيد الانتظار</option>
-                      <option value="baking">🔥 في الفرن والتجهيز</option>
-                      <option value="delivering">🚚 مع المندوب</option>
-                      <option value="completed">✅ مكتمل ومسلم</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* جسم البطاقة */}
-                <div className="p-5 sm:p-6 space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#FAF5ED]/50 p-4 rounded-2xl border border-stone-200/40 text-xs">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2 text-stone-800 font-bold">
-                        <User className="w-3.5 h-3.5 text-[#C59B27] shrink-0" />
-                        <span>{ord.customer_name}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-stone-600 font-medium">
-                        <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        <a href={`tel:${ord.customer_phone}`} dir="ltr" className="hover:underline font-mono">
-                          {ord.customer_phone}
-                        </a>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 md:border-r md:border-stone-200 md:pr-3">
-                      <div className="flex items-start gap-2 text-stone-800 font-bold">
-                        <MapPin className="w-3.5 h-3.5 text-[#4A0E17] shrink-0 mt-0.5" />
-                        <span>{ord.city}، {ord.district} {ord.street ? `- ${ord.street}` : ""}</span>
-                      </div>
-                      {(() => {
-                        const trustedGpsLinks = extractTrustedMapsLinks(ord.notes);
-                        if (trustedGpsLinks.length === 0) return null;
-                        return (
-                          <div>
-                            {trustedGpsLinks.map((url, i) => (
-                              <a
-                                key={i}
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-lg border border-blue-200 mt-1 hover:underline"
-                              >
-                                <span>📍 فتح موقع العميل (GPS)</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            ))}
-                          </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
-
-                  {/* تفاصيل كرت الإهداء */}
-                  {ord.is_gift && (ord.recipient_name || ord.gift_message) && (
-                    <div className="bg-amber-50/90 border border-amber-200/80 p-3.5 rounded-2xl text-xs space-y-1.5">
-                      <span className="font-bold text-amber-900 flex items-center gap-1.5">
-                        <Gift className="w-4 h-4 text-amber-700" />
-                        <span>بيانات كرت الإهداء الملكي:</span>
-                      </span>
-                      {ord.recipient_name && (
-                        <p className="text-stone-700"><strong>اسم المُهدى إليه:</strong> {ord.recipient_name}</p>
-                      )}
-                      {ord.gift_message && (
-                        <p className="text-stone-700 bg-white/70 p-2.5 rounded-xl border border-amber-200/50 italic font-serif">
-                          &ldquo;{ord.gift_message}&rdquo;
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* قائمة المنتجات المطلوبة */}
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-black text-stone-400 uppercase tracking-wider block">المنتجات المطلوبة:</span>
-                    <div className="divide-y divide-stone-100 border border-stone-200/60 rounded-2xl overflow-hidden bg-white">
-                      {Array.isArray(ord.items) && ord.items.map((it, idx) => (
-                        <div key={idx} className="p-3 flex items-center justify-between text-xs hover:bg-[#FAF5ED]/30 transition">
-                          <div className="flex items-center gap-2.5">
-                            <span className="w-6 h-6 rounded-lg bg-[#4A0E17]/10 text-[#4A0E17] font-black flex items-center justify-center text-[11px] font-mono shrink-0">
-                              {it.quantity}
-                            </span>
-                            <div>
-                              <span className="font-bold text-stone-800 block">{it.title}</span>
-                              <span className="text-[10px] text-stone-400">{it.portion || it.portionNote || "الحجم القياسي الملكي"}</span>
-                            </div>
-                          </div>
-                          <span className="font-black text-[#4A0E17] font-mono">
-                            {(Number(it.price || 0) * it.quantity).toFixed(2)} ر.س
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ملاحظات العميل */}
-                  {ord.notes && !ord.notes.includes("https://") && (
-                    <div className="text-xs bg-amber-50/80 p-3 rounded-2xl border border-amber-200/60 text-amber-900 flex items-start gap-2">
-                      <span className="font-bold shrink-0">ملاحظات العميل:</span>
-                      <span className="flex-1">{ord.notes}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* 🌟 ذيل البطاقة: تفصيل مالي احترافي ودقيق 100% مستند للمحرك المالي */}
-                <div className="bg-[#FAF5ED]/90 px-6 py-4 border-t border-stone-200/70 space-y-2.5 text-xs">
-                  
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 pb-2 border-b border-stone-200/60 text-stone-600">
-                    <div>
-                      <span className="block text-[10px] text-stone-400">قيمة الأصناف:</span>
-                      <span className="font-bold font-mono text-stone-800">{formatCurrency(fin.subtotal)}</span>
-                    </div>
-
-                    <div>
-                      <span className="block text-[10px] text-stone-400">رسوم التوصيل:</span>
-                      <span className={`font-bold font-mono ${fin.deliveryFee > 0 ? "text-[#4A0E17]" : "text-emerald-700"}`}>
-                        {fin.deliveryFee > 0 ? formatCurrency(fin.deliveryFee) : "مجاناً (0.00 ر.س)"}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="block text-[10px] text-stone-400">الخصم المطبق:</span>
-                      <span className={`font-bold font-mono ${fin.discount > 0 ? "text-emerald-700" : "text-stone-400"}`}>
-                        {fin.discount > 0 ? `- ${formatCurrency(fin.discount)}` : "لا يوجد"}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="block text-[10px] text-stone-400">طريقة الدفع:</span>
-                      <strong className="text-stone-800 font-bold block truncate">{ord.payment_method || "تحويل بنكي"}</strong>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-0.5">
-                    <span className="font-bold text-stone-700">المبلغ الصافي المطلوب تحصيله:</span>
-                    <span className="text-lg font-black text-[#4A0E17] font-mono">
-                      {formatCurrency(fin.finalTotal)}
-                    </span>
-                  </div>
-
-                </div>
-
-              </div>
-            );
-          })
+          filteredOrders.map((ord) => (
+            <OrderCard
+              key={ord.id}
+              order={ord}
+              isCourierCopied={copiedCourierId === ord.id}
+              onUpdateStatus={handleUpdateOrderStatus}
+              onEdit={setEditingOrder}
+              onPrint={setSelectedOrderForPrint}
+              onDelete={handleDeleteOrder}
+              onCopyCourier={handleCopyCourierDetails}
+              onOpenWhatsApp={handleOpenCustomerWhatsApp}
+            />
+          ))
         )}
 
         {/* 🔢 شريط التنقل بين الصفحات (Server-Side Pagination) */}
@@ -905,13 +656,23 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
               <div className="text-center space-y-1.5 border-b border-stone-200 pb-5">
                 <h2 className="text-xl font-black text-[#4A0E17] font-brand tracking-wider">BADEM BAKLAVA</h2>
                 <p className="text-xs text-[#C59B27] font-bold">بادَم للحلويات الفاخرة والضيافة</p>
-                <p className="text-[10px] text-stone-400">فاتورة تسليم مبيعات رسمية</p>
+                <p className="text-[10px] text-stone-400">فاتورة تسليم مبيعات رسمية • www.bademsa.com</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4 text-xs bg-[#FAF5ED] p-4 rounded-2xl border border-stone-200/60">
                 <div className="space-y-1">
                   <p><span className="text-stone-400">رقم الفاتورة:</span> <strong className="font-mono text-[#4A0E17]">#{selectedOrderForPrint.id}</strong></p>
-                  <p><span className="text-stone-400">تاريخ الطلب:</span> <strong>{selectedOrderForPrint.created_at ? new Date(selectedOrderForPrint.created_at).toLocaleString("ar-SA") : ""}</strong></p>
+                  <p><span className="text-stone-400">تاريخ الطلب:</span> <strong>{selectedOrderForPrint.created_at
+                      ? new Intl.DateTimeFormat("ar-SA-u-ca-gregory", {
+                          timeZone: "Asia/Riyadh",
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          hour12: true,
+                        })
+                          .format(new Date(selectedOrderForPrint.created_at))
+                          .replace("ص", "صباحاً")
+                          .replace("م", "مساءً")
+                      : ""}</strong></p>
                 </div>
                 <div className="space-y-1 text-left rtl:text-right">
                   <p><span className="text-stone-400">العميل:</span> <strong>{selectedOrderForPrint.customer_name}</strong></p>
