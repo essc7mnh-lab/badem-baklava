@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { checkRateLimit, RATE_LIMITS, rateLimitExceededResponse } from "@/lib/rateLimit";
+import { normalizeSaPhone } from "@/lib/phoneUtils";
+import {
+  createVipCookieToken,
+  VIP_CUSTOMER_COOKIE,
+  VIP_COOKIE_MAX_AGE,
+} from "@/lib/vipCookie";
 
 const SAUDI_CITIES = ["الرياض"];
 const MAX_CART_ITEMS = 50;
@@ -527,7 +533,7 @@ export async function POST(req: NextRequest) {
       items: VerifiedOrderItem[];
     };
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       orderId: resultData.order_id,
       duplicate: Boolean(resultData.already_exists),
@@ -539,6 +545,19 @@ export async function POST(req: NextRequest) {
       },
       verifiedItems: Array.isArray(resultData.items) ? resultData.items : verifiedItems,
     });
+
+    const vipToken = createVipCookieToken(normalizeSaPhone(phone.trim()));
+    if (vipToken) {
+      response.cookies.set(VIP_CUSTOMER_COOKIE, vipToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: VIP_COOKIE_MAX_AGE,
+      });
+    }
+
+    return response;
   } catch (error: unknown) {
     console.error("Order creation error:", error);
     return NextResponse.json(

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { checkRateLimit, RATE_LIMITS, rateLimitExceededResponse } from "@/lib/rateLimit";
 import { normalizeSaPhone, getSaPhoneVariants } from "@/lib/phoneUtils";
+import { verifyVipCookieFromRequest } from "@/lib/vipCookie";
 
 const COUPON_CODE_REGEX = /^[A-Z0-9_-]{2,40}$/;
 
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
     const { data: coupon, error } = await supabase
       .from("coupons")
       .select(
-        "code, discount_percent, is_active, is_used, is_broadcast, expires_at, max_uses, used_count, min_order_amount, one_per_customer"
+        "code, discount_percent, is_active, is_used, is_broadcast, created_at, expires_at, max_uses, used_count, min_order_amount, one_per_customer"
       )
       .eq("code", cleanCode)
       .maybeSingle();
@@ -53,7 +54,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (coupon.is_broadcast === true) {
-      const variants = getSaPhoneVariants(rawPhone);
+      const effectivePhone = rawPhone || verifyVipCookieFromRequest(req) || "";
+      const variants = getSaPhoneVariants(effectivePhone);
       if (variants.length === 0) {
         return NextResponse.json(
           {
@@ -64,12 +66,17 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { data: priorOrders, error: priorOrdersError } = await supabase
+      let priorQuery = supabase
         .from("orders")
         .select("id")
         .in("customer_phone", variants)
-        .or("status.is.null,status.neq.cancelled")
-        .limit(1);
+        .or("status.is.null,status.neq.cancelled");
+
+      if (coupon.created_at) {
+        priorQuery = priorQuery.lt("created_at", coupon.created_at);
+      }
+
+      const { data: priorOrders, error: priorOrdersError } = await priorQuery.limit(1);
 
       if (priorOrdersError) {
         console.error("Broadcast eligibility lookup error:", priorOrdersError);
@@ -83,7 +90,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             valid: false,
-            message: "عذراً، هذا الكوبون حصري لعملاء بادم السابقين والمسجلين فقط ولا يتاح للطلب الأول.",
+            message: "عذراً، هذا الكوبون مخصص للعملاء المسجلين قبل إطلاق هذا العرض فقط.",
           },
           { status: 400 }
         );

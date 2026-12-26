@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { verifyAdminSession } from "@/lib/adminAuth";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
@@ -109,6 +110,7 @@ export async function PATCH(req: NextRequest) {
       .eq("id", body.id.trim());
 
     if (error) throw error;
+    revalidatePath("/");
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Admin reviews PATCH error:", err);
@@ -132,6 +134,7 @@ export async function DELETE(req: NextRequest) {
     const { error } = await supabase.from("reviews").delete().eq("id", id);
     if (error) throw error;
 
+    revalidatePath("/");
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Admin reviews DELETE error:", err);

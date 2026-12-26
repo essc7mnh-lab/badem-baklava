@@ -1214,60 +1214,62 @@ ${payMethodTitle}
                       <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-600"></span>
                     </span>
                     <span className="text-stone-700">حالة الطلب:</span>
-                    <span className="text-emerald-700 font-black">مؤكد • جاري التحضير الآن</span>
+                    <span className="text-emerald-700 font-black">تم استلام الطلب بنجاح</span>
                   </div>
                   <span className="text-[11px] font-mono font-bold text-stone-400">
                     #{orderId}
                   </span>
                 </div>
 
-                {/* 🌟 المحطات الثلاث المتناسقة فقط */}
+                {/* 🌟 المحطات الثلاث المتطابقة مع لوحة التحكم (تم استلام الطلب ← مع المندوب ← تم التسليم) */}
                 <div className="space-y-4 pt-1">
                   
-                  {/* المحطة 1: تم استلام الطلب وتوثيقه (مكتملة ومؤكدة) */}
+                  {/* المحطة 1: تم استلام الطلب (مكتملة ومؤكدة) */}
                   <div className="flex items-start gap-3">
                     <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shrink-0 shadow-xs">
                       <Check className="w-4 h-4 stroke-[3]" />
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <h5 className="text-xs font-black text-stone-900">تم تسجيل الطلب وتوثيق الفاتورة</h5>
+                        <h5 className="text-xs font-black text-stone-900">تم استلام الطلب</h5>
                         <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-md">مكتمل</span>
                       </div>
-                      <p className="text-[10px] text-stone-500 mt-0.5">تم حجز الأصناف وإصدار الفاتورة الرسمية بنجاح.</p>
+                      <p className="text-[10px] text-stone-500 mt-0.5">تم تسجيل طلبك وتوثيق الفاتورة الرسمية بنجاح.</p>
                     </div>
                   </div>
 
-                  {/* المحطة 2: الخَبز والتجهيز الطازج مع التغليف (قيد العمل حالياً) */}
+                  {/* المحطة 2: مع المندوب / جاهز للاستلام */}
                   <div className="flex items-start gap-3">
                     <div className="w-7 h-7 rounded-full bg-[#4A0E17] text-[#E5C058] flex items-center justify-center text-xs font-black shrink-0 shadow-xs ring-4 ring-[#4A0E17]/10">
                       2
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <h5 className="text-xs font-black text-[#4A0E17]"> التحضير الطازج</h5>
-                        <span className="text-[10px] text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">جاري التجهيز</span>
+                        <h5 className="text-xs font-black text-[#4A0E17]">
+                          {deliveryMode === "delivery" ? "مع المندوب" : "جاهز للاستلام من الفرع"}
+                        </h5>
+                        <span className="text-[10px] text-amber-800 font-bold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">المرحلة القادمة</span>
                       </div>
-                      <p className="text-[10px] text-stone-500 mt-0.5">إعداد البقلاوة بالسمن والفستق وتجهيز كرت الإهداء والتغليف.</p>
+                      <p className="text-[10px] text-stone-500 mt-0.5">
+                        {deliveryMode === "delivery"
+                          ? `سيصلك إشعار مباشر فور خروج المندوب لعنوانكم في حي (${district || "المحدد"}).`
+                          : "سيصلك إشعار مباشر فور جاهزية بوكسكم للاستلام من فرع بادَم."}
+                      </p>
                     </div>
                   </div>
 
-                  {/* المحطة 3: التوصيل / الاستلام (المرحلة القادمة) */}
+                  {/* المحطة 3: تم التسليم */}
                   <div className="flex items-start gap-3 opacity-60">
                     <div className="w-7 h-7 rounded-full bg-stone-100 text-stone-400 border border-stone-300 flex items-center justify-center text-xs font-bold shrink-0">
                       3
                     </div>
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
-                        <h5 className="text-xs font-bold text-stone-700">
-                          {deliveryMode === "delivery" ? "التسليم مع المندوب" : "جاهز للاستلام من الفرع"}
-                        </h5>
-                        <span className="text-[10px] text-stone-400 font-medium">بانتظار التجهيز</span>
+                        <h5 className="text-xs font-bold text-stone-700">تم التسليم</h5>
+                        <span className="text-[10px] text-stone-400 font-medium">بانتظار التسليم</span>
                       </div>
                       <p className="text-[10px] text-stone-400 mt-0.5">
-                        {deliveryMode === "delivery"
-                          ? `الانطلاق مباشرة لعنوانكم في حي (${district || "المحدد"}).`
-                          : "استلام بوكسكم الفاخر مباشرة من فرع بادَم."}
+                        تأكيد تسليم الطلب وإضافة نقاط المكافآت تلقائياً لحسابك.
                       </p>
                     </div>
                   </div>

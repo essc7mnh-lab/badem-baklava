@@ -230,7 +230,7 @@ export const NewOrderAlertModal: React.FC<NewOrderAlertModalProps> = ({
             )}
           </button>
           <p className="text-[10px] text-center text-stone-500 font-bold mt-2">
-            سيتم تحويل حالة الطلب تلقائياً إلى «في الفرن والتجهيز» وإيقاف جرس التنبيه
+            سيتم تأكيد استلام الطلب وإيقاف جرس التنبيه تلقائياً
           </p>
         </div>
       </div>

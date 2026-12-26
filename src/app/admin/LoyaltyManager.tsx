@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, Trash2, Edit3, Coins, Medal, Loader2, Check } from "lucide-react";
+import { Plus, Trash2, Edit3, Coins, Medal, Loader2, Check, Star } from "lucide-react";
 import { translateToGourmetEnglish } from "@/lib/gourmetTranslator";
+import { NumericInput } from "./NumericInput";
 
 export interface LoyaltyRewardItem {
   id: string;
@@ -85,7 +86,7 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-        alert("تمت إضافة المكافأة بنجاح! ");
+        alert("تمت إضافة المكافأة بنجاح!");
       }
 
       setEditingRewardId(null);
@@ -116,55 +117,77 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* بطاقة معدل احتساب النقاط */}
-      <div className="bg-white p-6 rounded-3xl border border-stone-200/80 shadow-2xs space-y-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#4A0E17]/10 flex items-center justify-center text-[#4A0E17] border border-[#C59B27]/30 shadow-2xs shrink-0">
-            <Coins className="w-6 h-6 text-[#C59B27]" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-black text-[#4A0E17]">معدل احتساب نقاط المشتريات التلقائي</h3>
+    <div className="space-y-5 select-none">
+      {/* 🪙 1. بطاقة إعدادات معدل النقاط بترويسة عنابية هندسية */}
+      <div className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden">
+        <div className="bg-gradient-to-l from-[#32060B] via-[#4A0E17] to-[#5E1420] text-white px-5 py-4 border-b border-[#C59B27]/40 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-white/10 border border-[#E5C058]/40 flex items-center justify-center text-[#E5C058] shrink-0">
+              <Coins className="w-5 h-5" />
             </div>
-            <p className="text-[11px] text-stone-500 mt-0.5">
-              حدد عدد النقاط التي يكتسبها العميل تلقائياً عند إنفاق كل 1 ريال سعودي:
-            </p>
+            <div>
+              <h3 className="text-sm font-black text-white">معدل احتساب نقاط المشتريات التلقائي</h3>
+              <p className="text-[10.5px] text-[#E5C058]/90 font-bold">
+                عدد النقاط المكتسبة تلقائياً لكل 1 ريال سعودي في الطلبات المكتملة
+              </p>
+            </div>
           </div>
+          <span className="hidden sm:inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-black/25 border border-[#E5C058]/35 text-xs font-mono font-black text-[#E5C058] tabular-nums">
+            1 ر.س = {pointsPerSar} نقطة
+          </span>
         </div>
-        
-        <div className="flex flex-col sm:flex-row items-center gap-3 max-w-md pt-2">
-          <div className="w-full sm:flex-1 relative">
-            <input
-              type="number"
-              min="1"
+
+        <div className="p-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 max-w-lg">
+          <div className="w-full sm:flex-1">
+            <NumericInput
+              allowDecimal
+              min={0}
+              suffix="نقطة"
               value={pointsPerSar}
-              onChange={(e) => setPointsPerSar(Number(e.target.value))}
-              className="w-full bg-[#FAF5ED] border border-stone-200 rounded-2xl px-4 py-3 text-xs font-black text-[#4A0E17] focus:outline-hidden focus:border-[#4A0E17] shadow-2xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              onChange={(val) => {
+                const parsed = val === "" ? 0 : Number(val);
+                setPointsPerSar(Number.isFinite(parsed) ? parsed : 0);
+              }}
+              ariaLabel="معدل النقاط لكل ريال"
             />
-            <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400 pointer-events-none">
-              نقطة / 1 ر.س
-            </span>
           </div>
-          
+
           <button
             type="button"
             onClick={handleSavePointsRate}
             disabled={isSubmitting}
-            className="w-full sm:w-auto px-6 py-3 bg-[#4A0E17] hover:bg-[#36070E] text-white rounded-2xl text-xs font-black shadow-md hover:shadow-lg transition-all transform active:scale-95 cursor-pointer shrink-0"
+            className="w-full sm:w-auto px-6 py-2.5 bg-[#4A0E17] hover:bg-[#36070E] text-white rounded-xl text-xs font-black shadow-xs transition active:scale-95 cursor-pointer shrink-0 flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
-            {isSubmitting ? "جاري الحفظ..." : "حفظ المعدل 🪙"}
+            {isSubmitting ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Check className="w-3.5 h-3.5 text-[#E5C058]" />
+            )}
+            <span>{isSubmitting ? "جاري الحفظ..." : "حفظ المعدل"}</span>
           </button>
         </div>
       </div>
 
-      {/* استمارة إضافة وتعديل مكافأة النقاط */}
-      <form onSubmit={handleSaveLoyaltyReward} className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-black text-[#4A0E17] flex items-center gap-2">
-            {editingRewardId ? <Edit3 className="w-4 h-4 text-amber-600" /> : <Plus className="w-4 h-4" />}
-            <span>{editingRewardId ? "تعديل مكافأة النقاط" : "إضافة مكافأة استبدال نقاط جديدة"}</span>
-          </h3>
+      {/* 📝 2. نموذج إضافة وتعديل مكافأة النقاط بترويسة عنابية متدرجة */}
+      <form
+        onSubmit={handleSaveLoyaltyReward}
+        className="bg-white rounded-2xl border border-stone-200/90 shadow-xs overflow-hidden"
+      >
+        <div className="bg-gradient-to-l from-[#32060B] via-[#4A0E17] to-[#5E1420] text-white px-5 py-4 border-b border-[#C59B27]/40 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-white/10 border border-[#E5C058]/40 flex items-center justify-center text-[#E5C058] shrink-0">
+              {editingRewardId ? <Edit3 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            </div>
+            <div>
+              <h3 className="text-sm font-black text-white">
+                {editingRewardId ? "تعديل مكافأة النقاط" : "إضافة مكافأة استبدال نقاط جديدة"}
+              </h3>
+              <p className="text-[10.5px] text-[#E5C058]/90 font-bold">
+                مستويات الاستبدال التي تظهر للعملاء في نادي مكافآت بادَم
+              </p>
+            </div>
+          </div>
+
           {editingRewardId && (
             <button
               type="button"
@@ -172,131 +195,180 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
                 setEditingRewardId(null);
                 setNewLoyaltyReward({ title_ar: "", title_en: "", discount_percent: "", points_required: "" });
               }}
-              className="text-xs text-rose-600 font-bold hover:underline cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-white font-bold cursor-pointer transition"
             >
               إلغاء التعديل ✕
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div>
-            <label className="block font-bold mb-1">اسم المكافأة بالعربي *:</label>
-            <input
-              type="text"
-              required
-              placeholder="مثال: خصم 15% للملوك"
-              value={newLoyaltyReward.title_ar}
-              onChange={(e) => {
-                setNewLoyaltyReward({
-                  ...newLoyaltyReward,
-                  title_ar: e.target.value,
-                  title_en: translateToGourmetEnglish(e.target.value),
-                });
-              }}
-              className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl p-2.5 font-bold"
-            />
+        <div className="p-5 sm:p-6 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">اسم المكافأة بالعربي *:</label>
+              <input
+                type="text"
+                required
+                placeholder="مثال: خصم 15% للملوك"
+                value={newLoyaltyReward.title_ar}
+                onChange={(e) => {
+                  setNewLoyaltyReward({
+                    ...newLoyaltyReward,
+                    title_ar: e.target.value,
+                    title_en: translateToGourmetEnglish(e.target.value),
+                  });
+                }}
+                className="w-full bg-[#FAF5ED]/70 border border-stone-200 rounded-xl px-3 py-2.5 font-bold focus:outline-hidden focus:border-[#4A0E17] focus:ring-2 focus:ring-[#4A0E17]/15 transition"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">الاسم بالإنجليزي (ترجمة فورية):</label>
+              <input
+                type="text"
+                placeholder="15% Royal Discount"
+                value={newLoyaltyReward.title_en}
+                onChange={(e) => setNewLoyaltyReward({ ...newLoyaltyReward, title_en: e.target.value })}
+                className="w-full bg-[#FAF5ED]/70 border border-stone-200 rounded-xl px-3 py-2.5 font-medium focus:outline-hidden focus:border-[#4A0E17] focus:ring-2 focus:ring-[#4A0E17]/15 transition"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">نسبة الخصم الممنوحة (%) *:</label>
+              <NumericInput
+                allowDecimal={false}
+                min={1}
+                max={100}
+                suffix="%"
+                showSteppers
+                required
+                placeholder="15"
+                value={newLoyaltyReward.discount_percent}
+                onChange={(val) => setNewLoyaltyReward({ ...newLoyaltyReward, discount_percent: val })}
+                ariaLabel="نسبة الخصم الممنوحة"
+              />
+            </div>
+
+            <div>
+              <label className="block font-bold text-stone-700 mb-1">عدد النقاط المطلوبة للاستبدال *:</label>
+              <NumericInput
+                allowDecimal={false}
+                min={1}
+                suffix="نقطة"
+                required
+                placeholder="150"
+                value={newLoyaltyReward.points_required}
+                onChange={(val) => setNewLoyaltyReward({ ...newLoyaltyReward, points_required: val })}
+                ariaLabel="عدد النقاط المطلوبة للاستبدال"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="block font-bold mb-1">الاسم بالإنجليزي (ترجمة فورية):</label>
-            <input
-              type="text"
-              placeholder="15% Royal Discount"
-              value={newLoyaltyReward.title_en}
-              onChange={(e) => setNewLoyaltyReward({ ...newLoyaltyReward, title_en: e.target.value })}
-              className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl p-2.5 font-medium"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">نسبة الخصم الممنوحة (%) *:</label>
-            <input
-              type="number"
-              required
-              placeholder="15"
-              value={newLoyaltyReward.discount_percent}
-              onChange={(e) => setNewLoyaltyReward({ ...newLoyaltyReward, discount_percent: e.target.value })}
-              className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl p-2.5 font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold mb-1">عدد النقاط المطلوبة للاستبدال *:</label>
-            <input
-              type="number"
-              required
-              placeholder="150"
-              value={newLoyaltyReward.points_required}
-              onChange={(e) => setNewLoyaltyReward({ ...newLoyaltyReward, points_required: e.target.value })}
-              className="w-full bg-[#FAF5ED] border border-stone-200 rounded-xl p-2.5 font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-            />
+          <div className="flex justify-end pt-1">
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className={`px-6 py-2.5 text-white rounded-xl text-xs font-black shadow cursor-pointer flex items-center gap-2 transition disabled:opacity-50 ${
+                editingRewardId
+                  ? "bg-amber-700 hover:bg-amber-800"
+                  : "bg-[#4A0E17] hover:bg-[#36070E]"
+              }`}
+            >
+              {isSubmitting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : editingRewardId ? (
+                <Check className="w-3.5 h-3.5" />
+              ) : (
+                <Plus className="w-3.5 h-3.5 text-[#E5C058]" />
+              )}
+              <span>{editingRewardId ? "حفظ تعديلات المكافأة" : "حفظ المكافأة"}</span>
+            </button>
           </div>
         </div>
-
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className={`px-6 py-2.5 text-white rounded-xl text-xs font-bold shadow cursor-pointer flex items-center gap-2 ${
-            editingRewardId ? "bg-amber-700 hover:bg-amber-800" : "bg-[#4A0E17] hover:bg-[#36070E]"
-          }`}
-        >
-          {isSubmitting ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : editingRewardId ? (
-            <Check className="w-3.5 h-3.5" />
-          ) : (
-            <Plus className="w-3.5 h-3.5" />
-          )}
-          <span>{editingRewardId ? "حفظ تعديلات المكافأة" : "حفظ المكافأة"}</span>
-        </button>
       </form>
 
-      {/* قائمة بطاقات المكافآت */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {loyaltyRewards.map((r) => (
-          <div key={r.id} className="bg-white p-4 rounded-2xl border border-stone-200 flex items-center justify-between shadow-2xs">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-700 shrink-0">
-                <Medal className="w-5 h-5 text-[#C59B27]" />
+      {/* 🏅 3. بطاقات مستويات المكافآت الرقمية */}
+      {loyaltyRewards.length === 0 ? (
+        <div className="bg-white p-12 text-center rounded-2xl border border-stone-200/80 text-stone-400 shadow-2xs space-y-2">
+          <Medal className="w-12 h-12 mx-auto stroke-[1.5] text-stone-300" />
+          <p className="font-bold text-sm text-stone-700">لا توجد مكافآت ولاء مضافة حالياً.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {loyaltyRewards.map((r) => (
+            <article
+              key={r.id}
+              className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs overflow-hidden flex flex-col transition hover:border-[#C59B27]/60 hover:shadow-md"
+            >
+              {/* ترويسة المستوى */}
+              <div className="px-4 py-3 bg-gradient-to-l from-[#32060B] via-[#4A0E17] to-[#5E1420] text-white border-b border-[#C59B27]/40 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-white/10 border border-[#E5C058]/40 flex items-center justify-center text-[#E5C058] shrink-0">
+                    <Medal className="w-4 h-4" />
+                  </div>
+                  <span className="text-[10px] font-mono font-bold text-[#E5C058] tracking-wider uppercase truncate">
+                    LOYALTY TIER
+                  </span>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-[#E5C058] text-[#32060B] font-mono font-black text-sm tabular-nums shrink-0">
+                  -{r.discount_percent}%
+                </span>
               </div>
-              <div>
-                <h4 className="font-bold text-xs text-[#4A0E17]">{r.title_ar}</h4>
-                <span className="text-[10px] text-stone-400 block">{r.title_en}</span>
-                <span className="text-[10px] text-emerald-700 font-bold block">خصم {r.discount_percent}%</span>
-                <span className="text-[10px] text-stone-500 font-bold">مطلوب: {r.points_required} نقطة</span>
+
+              {/* محتوى البطاقة */}
+              <div className="p-4 flex-1 space-y-3">
+                <div>
+                  <h4 className="font-black text-sm text-stone-900 truncate">{r.title_ar}</h4>
+                  <span className="text-[11px] text-stone-400 font-medium block truncate mt-0.5">
+                    {r.title_en}
+                  </span>
+                </div>
+
+                <div className="bg-[#FAF5ED]/85 px-3.5 py-2.5 rounded-xl border border-[#C59B27]/35 flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-stone-600 flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5 text-[#E5C058] fill-[#E5C058]" />
+                    <span>النقاط المطلوبة:</span>
+                  </span>
+                  <span className="text-base font-black text-[#4A0E17] font-mono tabular-nums">
+                    {r.points_required}{" "}
+                    <span className="text-[11px] font-sans font-bold text-stone-500">نقطة</span>
+                  </span>
+                </div>
               </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingRewardId(r.id);
-                  setNewLoyaltyReward({
-                    title_ar: r.title_ar,
-                    title_en: r.title_en,
-                    discount_percent: String(r.discount_percent),
-                    points_required: String(r.points_required),
-                  });
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                title="تعديل"
-                className="text-stone-400 hover:text-amber-600 p-2 cursor-pointer"
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDeleteReward(r.id)}
-                title="حذف"
-                className="text-stone-400 hover:text-rose-600 p-2 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+
+              {/* شريط الإجراءات السفلي المتساوي الارتفاع */}
+              <div className="px-4 py-3 bg-[#FAF5ED]/60 border-t border-stone-200/70 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingRewardId(r.id);
+                    setNewLoyaltyReward({
+                      title_ar: r.title_ar,
+                      title_en: r.title_en,
+                      discount_percent: String(r.discount_percent),
+                      points_required: String(r.points_required),
+                    });
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="h-9 bg-white hover:bg-amber-50 text-stone-700 hover:text-amber-800 border border-stone-200 hover:border-amber-300 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-[#C59B27]" />
+                  <span>تعديل</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteReward(r.id)}
+                  className="h-9 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>حذف</span>
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

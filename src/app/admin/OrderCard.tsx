@@ -77,11 +77,11 @@ function formatArabicRiyadhDateTime(iso?: string): { timeStr: string; dateStr: s
 function getStatusMeta(status?: string) {
   switch (status) {
     case "baking":
-      return { step: 2, label: "🔥 في الفرن والتجهيز", cls: "bg-orange-50 text-orange-800 border-orange-200" };
+      return { step: 1, label: "📦 تم استلام الطلب", cls: "bg-amber-50 text-amber-900 border-amber-200" };
     case "delivering":
-      return { step: 3, label: "🚚 مع المندوب", cls: "bg-blue-50 text-blue-800 border-blue-200" };
+      return { step: 2, label: "🚚 مع المندوب", cls: "bg-blue-50 text-blue-800 border-blue-200" };
     case "completed":
-      return { step: 4, label: "✅ مكتمل ومسلم", cls: "bg-emerald-50 text-emerald-800 border-emerald-200" };
+      return { step: 3, label: "✅ مكتمل ومسلم", cls: "bg-emerald-50 text-emerald-800 border-emerald-200" };
     case "pending":
     default:
       return { step: 1, label: "⏳ قيد الانتظار", cls: "bg-amber-50 text-amber-800 border-amber-200" };
@@ -118,11 +118,12 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   const cleanNotes = extractCleanCustomerNotes(ord.notes);
   const trustedGpsLinks = extractTrustedMapsLinks(ord.notes);
 
+  const selectStatusValue = !ord.status || ord.status === "baking" ? "pending" : ord.status;
+
   const steps = [
     { num: 1, key: "pending", label: "استلام الطلب" },
-    { num: 2, key: "baking", label: "التجهيز والفرن" },
-    { num: 3, key: "delivering", label: fin.isPickup ? "جاهز للاستلام" : "مع المندوب" },
-    { num: 4, key: "completed", label: "مكتمل" },
+    { num: 2, key: "delivering", label: fin.isPickup ? "جاهز للاستلام" : "مع المندوب" },
+    { num: 3, key: "completed", label: "مكتمل" },
   ];
 
   const handleCopyOrderId = () => {
@@ -274,12 +275,11 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             </button>
 
             <select
-              value={ord.status || "pending"}
+              value={selectStatusValue}
               onChange={(e) => onUpdateStatus(ord.id, e.target.value)}
               className="bg-white border border-stone-300 rounded-xl px-2.5 py-1.5 text-[11px] font-black text-[#4A0E17] focus:outline-hidden cursor-pointer"
             >
-              <option value="pending">⏳ قيد الانتظار</option>
-              <option value="baking">🔥 في الفرن والتجهيز</option>
+              <option value="pending">📦 استلام الطلب</option>
               <option value="delivering">🚚 مع المندوب</option>
               <option value="completed">✅ مكتمل ومسلم</option>
             </select>
@@ -287,7 +287,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         </div>
 
         {/* شريط المراحل الرقمي التفاعلي */}
-        <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+        <div className="grid grid-cols-3 gap-2 pt-0.5">
           {steps.map((s) => {
             const done = s.num <= statusMeta.step;
             const isCurrent = s.num === statusMeta.step;
@@ -439,12 +439,11 @@ export const OrderCard: React.FC<OrderCardProps> = ({
         {/* أزرار العمليات المخصصة لشاشة الجوال */}
         <div className="md:hidden space-y-2 pt-1">
           <select
-            value={ord.status || "pending"}
+            value={selectStatusValue}
             onChange={(e) => onUpdateStatus(ord.id, e.target.value)}
             className="w-full bg-[#FAF5ED] border border-[#4A0E17]/25 rounded-xl px-3 py-2 text-xs font-black text-[#4A0E17] focus:outline-hidden cursor-pointer"
           >
-            <option value="pending">⏳ الحالة: قيد الانتظار</option>
-            <option value="baking">🔥 الحالة: في الفرن والتجهيز</option>
+            <option value="pending">📦 الحالة: استلام الطلب</option>
             <option value="delivering">🚚 الحالة: مع المندوب</option>
             <option value="completed">✅ الحالة: مكتمل ومسلم</option>
           </select>

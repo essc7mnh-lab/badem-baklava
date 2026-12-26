@@ -56,10 +56,12 @@ export const metadata: Metadata = {
   ],
   icons: {
     icon: [
-      { url: "/icon-48.png", sizes: "48x48", type: "image/png" },
       { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
     ],
     apple: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+  },
+  alternates: {
+    canonical: "https://www.bademsa.com/",
   },
   openGraph: {
     title: "متجر بادم | للبقلاوة التركية الفاخرة",
@@ -68,11 +70,20 @@ export const metadata: Metadata = {
     siteName: "متجر بادم",
     locale: "ar_SA",
     type: "website",
+    images: [
+      {
+        url: "/opengraph-image.jpg",
+        width: 1200,
+        height: 630,
+        alt: "متجر بادم للبقلاوة التركية الفاخرة",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "متجر بادم | للبقلاوة التركية الفاخرة",
     description: "أفخر أنواع البقلاوة التركية الطازجة في الرياض.",
+    images: ["/opengraph-image.jpg"],
   },
   verification: {
     google: "AO44WoATQJhOSWwp6Gb8t1Kl5Yn0ktQguwHuZz04uj4",

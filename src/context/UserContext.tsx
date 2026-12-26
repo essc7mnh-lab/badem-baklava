@@ -99,6 +99,7 @@ interface UserContextType {
   // إدارة الإشعارات
   notifications: AppNotification[];
   unreadNotificationsCount: number;
+  setVipAlertsCount: (count: number) => void;
   markNotificationAsRead: (id: string) => void;
   markAllNotificationsAsRead: () => void;
   clearNotifications: () => void;
@@ -121,6 +122,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [orders, setOrders] = useState<PastOrder[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [vipAlertsCount, setVipAlertsCount] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
 
   // حالات النوافذ المنبثقة
@@ -313,14 +315,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         let shouldRefreshPoints = false;
         for (const change of changedOrders) {
           const st = change.newStatus;
-          if (st === "baking" || st === "in_oven" || st === "في الفرن") {
-            pushNotification(
-              "🔥 جاري خَبز وتجهيز طلبك",
-              `طلبك رقم #${change.id} تم تسليمه للشيف وهو الآن في الفرن والتجهيز الطازج.`,
-              "order",
-              change.id
-            );
-          } else if (st === "delivering" || st === "with_driver" || st === "مع المندوب") {
+          if (st === "delivering" || st === "with_driver" || st === "مع المندوب") {
             pushNotification(
               "🚚 طلبك خرج مع المندوب",
               `المندوب استلم طلبك #${change.id} وهو في طريقه الآن إلى موقعكم المسجل.`,
@@ -346,21 +341,47 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       }
     };
 
+    let lastTrackCheckAt = 0;
+
+    const triggerActiveCheck = (minIntervalMs = 0) => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      const hasActive = ordersRef.current.some((o) => o.status !== "completed" && o.status !== "cancelled");
+      if (!hasActive) return;
+
+      const now = Date.now();
+      if (minIntervalMs > 0 && now - lastTrackCheckAt < minIntervalMs) {
+        return;
+      }
+      lastTrackCheckAt = now;
+      void checkOrderStatuses();
+    };
+
     const initialTrackTimer = setTimeout(() => {
+      lastTrackCheckAt = Date.now();
       void checkOrderStatuses();
     }, 1500);
 
+    // فحص ذكي كل 15 ثانية فقط عندما يكون التبويب مرئياً وهناك طلب نشط
     const pollInterval = setInterval(() => {
-      const hasActive = ordersRef.current.some((o) => o.status !== "completed");
-      if (hasActive) {
-        void checkOrderStatuses();
-      }
-    }, 30000);
+      triggerActiveCheck(0);
+    }, 15000);
+
+    // فحص فوري عند العودة للتبويب بحد أدنى 10 ثوانٍ بين كل فحصين لحماية Rate Limit
+    const handleTabReturn = () => {
+      triggerActiveCheck(10000);
+    };
+
+    document.addEventListener("visibilitychange", handleTabReturn);
+    window.addEventListener("focus", handleTabReturn);
 
     return () => {
       clearTimeout(syncTimer);
       clearTimeout(initialTrackTimer);
       clearInterval(pollInterval);
+      document.removeEventListener("visibilitychange", handleTabReturn);
+      window.removeEventListener("focus", handleTabReturn);
     };
   }, [userPhone, syncPointsWithDatabase, pushNotification]);
 
@@ -475,8 +496,8 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [userPhone]);
 
   const unreadNotificationsCount = useMemo(() => {
-    return notifications.filter((n) => !n.isRead).length;
-  }, [notifications]);
+    return notifications.filter((n) => !n.isRead).length + vipAlertsCount;
+  }, [notifications, vipAlertsCount]);
 
   const contextValue = useMemo(
     () => ({
@@ -509,6 +530,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       openOrderTracking,
       notifications,
       unreadNotificationsCount,
+      setVipAlertsCount,
       markNotificationAsRead,
       markAllNotificationsAsRead,
       clearNotifications,
@@ -535,6 +557,7 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       openOrderTracking,
       notifications,
       unreadNotificationsCount,
+      setVipAlertsCount,
       markNotificationAsRead,
       markAllNotificationsAsRead,
       clearNotifications,

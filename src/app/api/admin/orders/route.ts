@@ -30,7 +30,9 @@ export async function GET(req: NextRequest) {
       .select("*", { count: "exact" })
       .order("created_at", { ascending: false });
 
-    if (status && status !== "all") {
+    if (status === "received") {
+      query = query.in("status", ["pending", "baking"]);
+    } else if (status && status !== "all") {
       query = query.eq("status", status);
     }
 

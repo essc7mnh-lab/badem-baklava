@@ -161,20 +161,22 @@ const ProfileModalDialog: React.FC = () => {
     return <Home className="w-3.5 h-3.5" />;
   };
 
-  // 🌟 شارات الحالات الأربعة المطابقة تماماً للوحة التحكم الرسمية
-  const renderStatusBadge = (status?: string) => {
+  // 🌟 شارات ومراحل الطلب الثلاث المطابقة للوحة التحكم (تم استلام الطلب ← مع المندوب ← تم التسليم)
+  const getOrderStage = (status?: string): 1 | 2 | 3 => {
     const normalized = (status || "").toLowerCase().trim();
-
-    if (normalized === "baking" || normalized === "in_oven" || normalized.includes("فرن")) {
-      return (
-        <span className="text-[10px] bg-orange-50 border border-orange-200 text-orange-900 font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
-          <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-ping" />
-          <span>{isAr ? "في الفرن 🔥" : "In Oven 🔥"}</span>
-        </span>
-      );
+    if (normalized === "completed" || normalized === "delivered" || normalized.includes("مكتمل") || normalized.includes("تسليم")) {
+      return 3;
     }
-
     if (normalized === "delivering" || normalized === "with_driver" || normalized.includes("مندوب")) {
+      return 2;
+    }
+    return 1;
+  };
+
+  const renderStatusBadge = (status?: string) => {
+    const stage = getOrderStage(status);
+
+    if (stage === 2) {
       return (
         <span className="text-[10px] bg-blue-50 border border-blue-200 text-blue-900 font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 shadow-2xs">
           <Truck className="w-3 h-3 text-blue-600 animate-bounce" />
@@ -183,20 +185,19 @@ const ProfileModalDialog: React.FC = () => {
       );
     }
 
-    if (normalized === "completed" || normalized === "delivered" || normalized.includes("مكتمل") || normalized.includes("استلام")) {
+    if (stage === 3) {
       return (
         <span className="text-[10px] bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-2xs">
           <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-          <span>{isAr ? "مكتمل ✅" : "Completed ✅"}</span>
+          <span>{isAr ? "تم التسليم ✅" : "Delivered ✅"}</span>
         </span>
       );
     }
 
-    // الحالة الافتراضية عند إنشاء الطلب
     return (
       <span className="text-[10px] bg-amber-50 border border-amber-200 text-amber-900 font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shadow-2xs">
-        <Clock className="w-3 h-3 text-amber-600 animate-spin" style={{ animationDuration: "3s" }} />
-        <span>{isAr ? "قيد الانتظار ⌛" : "Pending ⌛"}</span>
+        <Clock className="w-3 h-3 text-amber-600" />
+        <span>{isAr ? "تم استلام الطلب 📦" : "Order Received 📦"}</span>
       </span>
     );
   };
@@ -418,6 +419,47 @@ const ProfileModalDialog: React.FC = () => {
                         {/* شارة حالة الطلب الحية */}
                         {renderStatusBadge(order.status)}
                       </div>
+
+                      {/* شريط تتبع المراحل الثلاث (تم استلام الطلب ← مع المندوب ← تم التسليم) */}
+                      {(() => {
+                        const stage = getOrderStage(order.status);
+                        const trackingSteps = [
+                          { num: 1, label: isAr ? "تم استلام الطلب" : "Received" },
+                          { num: 2, label: isAr ? "مع المندوب" : "With Driver" },
+                          { num: 3, label: isAr ? "تم التسليم" : "Delivered" },
+                        ];
+                        return (
+                          <div className="grid grid-cols-3 gap-2 bg-[#FAF5ED]/70 border border-stone-200/70 rounded-xl p-2.5">
+                            {trackingSteps.map((step) => {
+                              const done = step.num <= stage;
+                              const isCurrent = step.num === stage;
+                              return (
+                                <div key={step.num} className="space-y-1">
+                                  <div
+                                    className={`h-1.5 rounded-full transition-all ${
+                                      done ? "bg-gradient-to-l from-[#4A0E17] to-[#C59B27]" : "bg-stone-200"
+                                    }`}
+                                  />
+                                  <div
+                                    className={`flex items-center gap-1 text-[10px] ${
+                                      isCurrent ? "font-black text-[#4A0E17]" : done ? "font-bold text-stone-700" : "font-medium text-stone-400"
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-3.5 h-3.5 rounded-full flex items-center justify-center text-[9px] font-mono shrink-0 ${
+                                        done ? "bg-[#4A0E17] text-[#E5C058]" : "bg-stone-200 text-stone-500"
+                                      }`}
+                                    >
+                                      {step.num}
+                                    </span>
+                                    <span className="truncate">{step.label}</span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
 
                       <div className="space-y-1 text-xs text-stone-600 divide-y divide-stone-50">
                         {order.items?.map((item, idx) => (

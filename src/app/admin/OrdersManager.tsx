@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import {
   ShoppingBag,
   Printer,
@@ -17,6 +17,7 @@ import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
 import { sanitizeExcelCell } from "@/lib/excelExport";
 import { AdminStats } from "./AdminStats";
 import { OrderCard } from "./OrderCard";
+import { NumericInput } from "./NumericInput";
 
 const TRUSTED_MAPS_REGEX = /^https:\/\/(www\.)?google\.com\/maps\?q=-?\d+(\.\d+)?,-?\d+(\.\d+)?$/;
 
@@ -105,39 +106,63 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  const loadOrdersPage = useCallback(async () => {
-    setLoadingOrders(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(page),
-        pageSize: String(ORDERS_PAGE_SIZE),
-        status: statusFilter,
-        search: debouncedSearch,
-      });
-      const res = await fetch(`/api/admin/orders?${params.toString()}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      setOrders(Array.isArray(data.orders) ? data.orders : []);
-      setTotalFiltered(Number(data.total) || 0);
-      setTotalAllOrders(Number(data.totalAllOrders) || 0);
-      setTotalRevenue(Number(data.totalRevenue) || 0);
-      setTotalPages(Math.max(1, Number(data.totalPages) || 1));
-      if (onTotalCountChange && typeof data.totalAllOrders === "number") {
-        onTotalCountChange(data.totalAllOrders);
+  const editingOrderRef = useRef<AdminOrder | null>(null);
+  useEffect(() => {
+    editingOrderRef.current = editingOrder;
+  }, [editingOrder]);
+
+  const loadOrdersPage = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoadingOrders(true);
       }
-    } catch (err) {
-      console.error("Failed to fetch paginated orders:", err);
-    } finally {
-      setLoadingOrders(false);
-    }
-  }, [page, statusFilter, debouncedSearch, onTotalCountChange]);
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          pageSize: String(ORDERS_PAGE_SIZE),
+          status: statusFilter,
+          search: debouncedSearch,
+        });
+        const res = await fetch(`/api/admin/orders?${params.toString()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        setOrders(Array.isArray(data.orders) ? data.orders : []);
+        setTotalFiltered(Number(data.total) || 0);
+        setTotalAllOrders(Number(data.totalAllOrders) || 0);
+        setTotalRevenue(Number(data.totalRevenue) || 0);
+        setTotalPages(Math.max(1, Number(data.totalPages) || 1));
+        if (onTotalCountChange && typeof data.totalAllOrders === "number") {
+          onTotalCountChange(data.totalAllOrders);
+        }
+      } catch (err) {
+        console.error("Failed to fetch paginated orders:", err);
+      } finally {
+        if (!silent) {
+          setLoadingOrders(false);
+        }
+      }
+    },
+    [page, statusFilter, debouncedSearch, onTotalCountChange]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadOrdersPage();
+      void loadOrdersPage(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadOrdersPage, refreshKey]);
+
+  // استماع للحدث الصامت من لوحة التحكم لتحديث الطلبات والإحصائيات دون إغلاق نافذة التعديل
+  useEffect(() => {
+    const handleSilentSync = () => {
+      if (editingOrderRef.current !== null) return;
+      void loadOrdersPage(true);
+    };
+    window.addEventListener("badem_admin_orders_sync", handleSilentSync);
+    return () => {
+      window.removeEventListener("badem_admin_orders_sync", handleSilentSync);
+    };
+  }, [loadOrdersPage]);
 
   const filteredOrders = orders;
 
@@ -253,7 +278,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
 
     const statusMessages: Record<string, string> = {
       pending: `مرحباً أستاذ ${ord.customer_name || ""}، تم استلام طلبك رقم (#${ord.id}) بنجاح في متجر بادَم للبقلاوة الفاخرة  سيتم البدء في تجهيزه حالاً.`,
-      baking: `مرحباً أستاذ ${ord.customer_name || ""}، طلبك رقم (#${ord.id}) يخبز ويجهز الآن طازجاً في الفرن بالسمن البلدي والفستق العنتابي الفاخر 🔥`,
+      baking: `مرحباً أستاذ ${ord.customer_name || ""}، تم استلام طلبك رقم (#${ord.id}) بنجاح في متجر بادَم للبقلاوة الفاخرة وجاري تجهيزه حالاً.`,
       delivering: `مرحباً أستاذ ${ord.customer_name || ""}، طلبك الفاخر رقم (#${ord.id}) خرج الآن مع المندوب وهو في طريقه لعنوانكم 🚚📍`,
       completed: `مرحباً أستاذ ${ord.customer_name || ""}، نرجو أن تكون قد استمتعت بطلبك من بادَم (#${ord.id})! بالعافية ونسعد بخدمتك دائماً `,
     };
@@ -411,8 +436,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
           </span>
           {[
             { id: "all", label: "الكل" },
-            { id: "pending", label: "⏳ الانتظار" },
-            { id: "baking", label: "🔥 في الفرن" },
+            { id: "received", label: "📦 استلام الطلب" },
             { id: "delivering", label: "🚚 مع المندوب" },
             { id: "completed", label: "✅ مكتمل" },
           ].map((tab) => (
@@ -579,25 +603,26 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">المبلغ الإجمالي (ر.س):</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editingOrder.total_amount || 0}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, total_amount: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17] font-black text-[#4A0E17] font-mono"
+                  <NumericInput
+                    allowDecimal
+                    min={0}
+                    suffix="ر.س"
+                    value={editingOrder.total_amount ?? ""}
+                    onChange={(val) => setEditingOrder({ ...editingOrder, total_amount: val })}
+                    className="bg-stone-50"
                     required
+                    ariaLabel="المبلغ الإجمالي"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-stone-700 mb-1">حالة الطلب:</label>
                   <select
-                    value={editingOrder.status || "pending"}
+                    value={!editingOrder.status || editingOrder.status === "baking" ? "pending" : editingOrder.status}
                     onChange={(e) => setEditingOrder({ ...editingOrder, status: e.target.value })}
                     className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17] font-bold cursor-pointer"
                   >
-                    <option value="pending">⏳ قيد الانتظار</option>
-                    <option value="baking">🔥 في الفرن والتجهيز</option>
+                    <option value="pending">📦 استلام الطلب</option>
                     <option value="delivering">🚚 مع المندوب</option>
                     <option value="completed">✅ مكتمل ومسلم</option>
                   </select>
