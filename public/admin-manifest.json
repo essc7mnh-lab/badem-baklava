@@ -1,0 +1,33 @@
+{
+  "id": "/admin",
+  "name": "لوحة تحكم متجر بادم",
+  "short_name": "إدارة بادم",
+  "description": "لوحة إدارة الطلبات والمنتجات لمتجر بادم",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#FAF5ED",
+  "theme_color": "#32060B",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
