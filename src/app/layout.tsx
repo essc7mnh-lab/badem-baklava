@@ -73,9 +73,9 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: "/opengraph-image.jpg",
-        width: 1200,
-        height: 630,
+        url: "/og-image.jpg",
+        width: 800,
+        height: 800,
         alt: "متجر بادم للبقلاوة التركية الفاخرة",
       },
     ],
@@ -84,7 +84,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "متجر بادم | للبقلاوة التركية الفاخرة",
     description: "أفخر أنواع البقلاوة التركية الطازجة في الرياض.",
-    images: ["/opengraph-image.jpg"],
+    images: ["/og-image.jpg"],
   },
   verification: {
     google: "AO44WoATQJhOSWwp6Gb8t1Kl5Yn0ktQguwHuZz04uj4",

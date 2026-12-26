@@ -150,7 +150,7 @@ export default async function HomePage() {
     alternateName: "BADEM BAKLAVA",
     url: `${SITE_URL}/`,
     logo: `${SITE_URL}/icon-192.png`,
-    image: [`${SITE_URL}/opengraph-image.jpg`, `${SITE_URL}/icon-192.png`],
+    image: [`${SITE_URL}/og-image.jpg`, `${SITE_URL}/icon-192.png`],
     telephone: "+966592320106",
     priceRange: "$$",
     servesCuisine: ["Turkish", "Baklava", "Middle Eastern Sweets"],
