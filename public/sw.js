@@ -39,6 +39,7 @@ self.addEventListener("push", (event) => {
     }
   }
 
+  const isAdminNotification = payload.url.startsWith("/admin");
   const tasks = [];
 
   tasks.push(
@@ -50,8 +51,23 @@ self.addEventListener("push", (event) => {
       lang: "ar",
       tag: payload.tag,
       renotify: true,
+      vibrate: [200, 100, 200, 100, 300],
+      requireInteraction: isAdminNotification,
+      actions: [{ action: "open", title: "📦 فتح الطلب الآن" }],
       data: { url: payload.url },
     })
+  );
+
+  // إرسال إشارة فورية لجميع النوافذ المفتوحة لإظهار نافذة قبول الطلب خلال أقل من ثانية
+  tasks.push(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          client.postMessage({ type: "BADEM_NEW_ORDER_PUSH" });
+        }
+      })
+      .catch(() => {})
   );
 
   if (typeof payload.badgeCount === "number" && self.navigator) {

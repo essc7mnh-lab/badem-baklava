@@ -187,28 +187,30 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
     }
   }, [loadOrdersPage, showToast]);
 
-  // حذف الطلب نهائياً
-  const handleDeleteOrder = useCallback(async (orderId: string) => {
+  // إلغاء الطلب ونقله إلى قائمة الملغي مع الاحتفاظ بسجله
+  const handleCancelOrder = useCallback(async (order: AdminOrder) => {
     const isConfirmed = await confirmAction({
-      title: "حذف الطلب نهائياً",
-      message: "هل أنت متأكد من حذف هذا الطلب نهائياً من قاعدة البيانات؟",
-      confirmText: "حذف الطلب",
+      title: "تأكيد إلغاء الطلب",
+      message: "سيتم نقل الطلب إلى تبويب الملغي واستبعاده من صافي المبيعات مع الاحتفاظ بسجله",
+      confirmText: "تأكيد الإلغاء",
       variant: "danger",
     });
     if (!isConfirmed) return;
 
     try {
-      const res = await fetch(`/api/admin/orders?id=${encodeURIComponent(orderId)}`, {
-        method: "DELETE",
+      const res = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: order.id, status: "cancelled" }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
+      if (!res.ok) throw new Error(data.error || "خطأ أثناء الإلغاء");
       await loadOrdersPage();
       await fetchData();
-      showToast("تم حذف الطلب بنجاح ✅", "success");
+      showToast("تم إلغاء الطلب ونقله إلى قائمة الملغي", "success");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-      showToast("حدث خطأ أثناء الحذف: " + msg, "error");
+      const msg = err instanceof Error ? err.message : "خطأ أثناء الإلغاء";
+      showToast("حدث خطأ أثناء الإلغاء: " + msg, "error");
     }
   }, [loadOrdersPage, fetchData, confirmAction, showToast]);
 
@@ -456,7 +458,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
               onUpdateStatus={handleUpdateOrderStatus}
               onEdit={setEditingOrder}
               onPrint={setSelectedOrderForPrint}
-              onDelete={handleDeleteOrder}
+              onCancelOrder={handleCancelOrder}
               onCopyCourier={handleCopyCourierDetails}
               onOpenWhatsApp={handleOpenCustomerWhatsApp}
             />

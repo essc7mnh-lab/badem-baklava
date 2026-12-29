@@ -5,6 +5,7 @@ import { sendCustomerOrderStatusPush } from "@/lib/webPush";
 
 const ALLOWED_ORDER_STATUSES = new Set([
   "pending",
+  "baking",
   "delivering",
   "completed",
   "cancelled",

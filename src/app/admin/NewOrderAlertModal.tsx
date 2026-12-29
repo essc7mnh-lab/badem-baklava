@@ -13,6 +13,8 @@ import {
   User,
   Volume2,
   AlertTriangle,
+  X,
+  CheckCheck,
 } from "lucide-react";
 import type { AdminOrder } from "./OrdersManager";
 import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
@@ -20,21 +22,30 @@ import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
 interface NewOrderAlertModalProps {
   orders: AdminOrder[];
   isAccepting: boolean;
+  isAcceptingAll?: boolean;
   acceptError: string | null;
   isAudioUnlocked: boolean;
   onUnlockAudio: () => void;
   onAccept: (orderId: string) => Promise<void>;
+  onAcceptAll?: () => Promise<void>;
+  onDismiss?: () => void;
 }
 
 export const NewOrderAlertModal: React.FC<NewOrderAlertModalProps> = ({
   orders,
   isAccepting,
+  isAcceptingAll = false,
   acceptError,
   isAudioUnlocked,
   onUnlockAudio,
   onAccept,
+  onAcceptAll,
+  onDismiss,
 }) => {
   if (!orders || orders.length === 0) return null;
+
+  const pendingCount = orders.length;
+  const isBusy = isAccepting || isAcceptingAll;
 
   const currentOrder = orders[0];
   const fin = calculateOrderFinancials(currentOrder);
@@ -54,8 +65,8 @@ export const NewOrderAlertModal: React.FC<NewOrderAlertModalProps> = ({
     >
       <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl border-2 border-[#C59B27] overflow-hidden text-[#2D2321] max-h-[92vh] flex flex-col">
         {/* الرأس الملكي مع شعار بادم ونبض التنبيه */}
-        <div className="bg-[#4A0E17] text-white px-6 py-5 border-b border-[#C59B27]/40 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5">
+        <div className="bg-[#4A0E17] text-white px-5 sm:px-6 py-4 sm:py-5 border-b border-[#C59B27]/40 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="relative shrink-0">
               <span className="absolute -inset-1 rounded-2xl bg-[#E5C058]/40 animate-ping" />
               <div className="relative w-12 h-12 rounded-2xl bg-[#32060B] border-2 border-[#E5C058] overflow-hidden flex items-center justify-center shadow-lg">
@@ -66,32 +77,46 @@ export const NewOrderAlertModal: React.FC<NewOrderAlertModalProps> = ({
                 />
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1 bg-[#E5C058] text-[#32060B] text-[10px] font-black px-2.5 py-0.5 rounded-full">
                   <BellRing className="w-3 h-3 animate-bounce" />
                   <span>طلب جديد!</span>
                 </span>
-                {orders.length > 1 && (
-                  <span className="text-[11px] font-black bg-white/15 text-[#E5C058] px-2.5 py-0.5 rounded-full">
-                    1 من {orders.length} طلبات بانتظار القبول
+                {pendingCount > 1 && (
+                  <span className="text-[11px] font-black bg-[#E5C058]/20 text-[#E5C058] border border-[#E5C058]/40 px-2.5 py-0.5 rounded-full tabular-nums">
+                    طلب 1 من {pendingCount} بانتظار القبول
                   </span>
                 )}
               </div>
               <h2
                 id="new-order-alert-title"
-                className="text-lg font-black text-white mt-1 font-mono"
+                dir="ltr"
+                className="text-sm sm:text-base font-black text-white mt-1.5 font-mono whitespace-nowrap inline-block"
               >
                 #{currentOrder.id}
               </h2>
             </div>
           </div>
 
-          {createdTime && (
-            <span className="text-xs font-bold text-[#E5C058] bg-white/10 px-3 py-1 rounded-xl shrink-0">
-              {createdTime}
-            </span>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {createdTime && (
+              <span className="text-xs font-bold text-[#E5C058] bg-white/10 px-2.5 py-1 rounded-xl whitespace-nowrap">
+                {createdTime}
+              </span>
+            )}
+            {onDismiss && (
+              <button
+                type="button"
+                onClick={onDismiss}
+                aria-label="إغلاق نافذة التنبيه مؤقتاً"
+                title="إغلاق مؤقت وإيقاف الصوت"
+                className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* تنبيه فك حظر الصوت إن لم يكن مفعّلاً بعد */}
@@ -209,11 +234,11 @@ export const NewOrderAlertModal: React.FC<NewOrderAlertModalProps> = ({
           )}
         </div>
 
-        {/* زر القبول الوحيد لإيقاف الصوت وبدء التجهيز */}
-        <div className="p-5 bg-[#FAF5ED] border-t border-stone-200">
+        {/* أزرار القبول لإيقاف الصوت وبدء التجهيز */}
+        <div className="p-5 bg-[#FAF5ED] border-t border-stone-200 space-y-2.5">
           <button
             type="button"
-            disabled={isAccepting}
+            disabled={isBusy}
             onClick={() => void onAccept(currentOrder.id)}
             className="w-full py-3.5 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-lg flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
           >
@@ -229,7 +254,29 @@ export const NewOrderAlertModal: React.FC<NewOrderAlertModalProps> = ({
               </>
             )}
           </button>
-          <p className="text-[10px] text-center text-stone-500 font-bold mt-2">
+
+          {pendingCount > 1 && onAcceptAll && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void onAcceptAll()}
+              className="w-full py-2.5 px-5 rounded-2xl bg-[#4A0E17] hover:bg-[#32060B] text-[#E5C058] border border-[#C59B27]/50 font-black text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed tabular-nums"
+            >
+              {isAcceptingAll ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>جاري قبول جميع الطلبات...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCheck className="w-4 h-4" />
+                  <span>قبول الكل ({pendingCount}) وإيقاف الصوت</span>
+                </>
+              )}
+            </button>
+          )}
+
+          <p className="text-[10px] text-center text-stone-500 font-bold">
             سيتم تأكيد استلام الطلب وإيقاف جرس التنبيه تلقائياً
           </p>
         </div>

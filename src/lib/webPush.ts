@@ -104,15 +104,13 @@ export async function sendAdminNewOrderPush(params: {
 
     if (error || !data || data.length === 0) return;
 
-    const totalFormatted = Number.isFinite(params.totalAmount)
-      ? `${params.totalAmount.toFixed(2)} ر.س`
-      : "";
+    const formattedAmount = Number.isFinite(params.totalAmount)
+      ? params.totalAmount.toFixed(2)
+      : "0.00";
 
     await dispatchToSubscriptions(data as PushSubscriptionRow[], {
-      title: "🔔 طلب جديد في متجر بادم!",
-      body: `طلب #${params.orderNumber} من ${params.customerName || "عميل جديد"}${
-        totalFormatted ? ` — ${totalFormatted}` : ""
-      }`,
+      title: "متجر بادم • طلب جديد",
+      body: `العميل: ${params.customerName || "عميل جديد"} • الإجمالي: ${formattedAmount} ر.س\nرقم الطلب: #${params.orderNumber}`,
       url: "/admin",
       tag: "badem-new-order",
       badgeCount: Math.max(1, Number(params.pendingCount) || 1),

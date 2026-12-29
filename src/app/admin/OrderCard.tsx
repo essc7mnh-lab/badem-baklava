@@ -8,7 +8,7 @@ import {
   User,
   Gift,
   ExternalLink,
-  Trash2,
+  XCircle,
   Pencil,
   Truck,
   Store,
@@ -96,7 +96,7 @@ interface OrderCardProps {
   onUpdateStatus: (orderId: string, status: string) => void;
   onEdit: (order: AdminOrder) => void;
   onPrint: (order: AdminOrder) => void;
-  onDelete: (orderId: string) => void;
+  onCancelOrder: (order: AdminOrder) => void;
   onCopyCourier: (order: AdminOrder) => void;
   onOpenWhatsApp: (order: AdminOrder) => void;
 }
@@ -107,12 +107,13 @@ export const OrderCard: React.FC<OrderCardProps> = ({
   onUpdateStatus,
   onEdit,
   onPrint,
-  onDelete,
+  onCancelOrder,
   onCopyCourier,
   onOpenWhatsApp,
 }) => {
   const [copiedId, setCopiedId] = useState(false);
 
+  const isCancelled = ord.status === "cancelled";
   const statusMeta = getStatusMeta(ord.status);
   const fin = calculateOrderFinancials(ord);
   const { timeStr, dateStr } = formatArabicRiyadhDateTime(ord.created_at);
@@ -267,14 +268,16 @@ export const OrderCard: React.FC<OrderCardProps> = ({
               <span>طباعة</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onDelete(ord.id)}
-              className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200/80 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition active:scale-95"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>حذف</span>
-            </button>
+            {!isCancelled && (
+              <button
+                type="button"
+                onClick={() => onCancelOrder(ord)}
+                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition active:scale-95"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>إلغاء</span>
+              </button>
+            )}
 
             <select
               value={selectStatusValue}
@@ -452,7 +455,15 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             <option value="cancelled">❌ الحالة: ملغي / مسترجع</option>
           </select>
 
-          <div className={`grid ${fin.isPickup ? "grid-cols-4" : "grid-cols-5"} gap-1.5`}>
+          <div
+            className={`grid ${
+              !fin.isPickup && !isCancelled
+                ? "grid-cols-5"
+                : fin.isPickup && isCancelled
+                ? "grid-cols-3"
+                : "grid-cols-4"
+            } gap-1.5`}
+          >
             <button
               type="button"
               onClick={() => onOpenWhatsApp(ord)}
@@ -495,14 +506,16 @@ export const OrderCard: React.FC<OrderCardProps> = ({
               <span>طباعة</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onDelete(ord.id)}
-              className="py-2 bg-red-50 text-red-700 border border-red-200 rounded-xl text-[10px] font-black flex flex-col items-center gap-0.5 cursor-pointer active:scale-95"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>حذف</span>
-            </button>
+            {!isCancelled && (
+              <button
+                type="button"
+                onClick={() => onCancelOrder(ord)}
+                className="py-2 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-[10px] font-black flex flex-col items-center gap-0.5 cursor-pointer active:scale-95"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>إلغاء</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

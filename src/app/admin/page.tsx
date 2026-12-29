@@ -36,7 +36,7 @@ import { BoxBuilderSettings } from "./BoxBuilderSettings";
 import { ReviewsManager } from "./ReviewsManager";
 import { CustomersManager } from "./CustomersManager";
 import { NewOrderAlertModal } from "./NewOrderAlertModal";
-import { AdminFeedbackProvider } from "./AdminFeedbackProvider";
+import { AdminFeedbackProvider, useAdminFeedback } from "./AdminFeedbackProvider";
 import { registerServiceWorker, subscribeToWebPush } from "@/lib/pushClient";
 
 type AdminTab =
@@ -58,7 +58,16 @@ type BadgeCapableNavigator = Omit<Navigator, "setAppBadge" | "clearAppBadge"> & 
 const SOUND_PREF_KEY = "badem_admin_sound_enabled";
 
 export default function AdminDashboard() {
+  return (
+    <AdminFeedbackProvider>
+      <AdminDashboardContent />
+    </AdminFeedbackProvider>
+  );
+}
+
+function AdminDashboardContent() {
   const router = useRouter();
+  const { showToast } = useAdminFeedback();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(false);
@@ -79,6 +88,7 @@ export default function AdminDashboard() {
   // 🔔 حالة نظام التنبيه المستمر للطلبات الجديدة
   const [pendingAlertOrders, setPendingAlertOrders] = useState<AdminOrder[]>([]);
   const [isAcceptingOrder, setIsAcceptingOrder] = useState<boolean>(false);
+  const [isAcceptingAllOrders, setIsAcceptingAllOrders] = useState<boolean>(false);
   const [acceptOrderError, setAcceptOrderError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
@@ -102,6 +112,7 @@ export default function AdminDashboard() {
   const notificationRequestedRef = useRef<boolean>(false);
   const pushSubscribedRef = useRef<boolean>(false);
   const notifiedOrderIdsRef = useRef<Set<string>>(new Set());
+  const dismissedOrderIdsRef = useRef<Set<string>>(new Set());
   const prevPendingCountRef = useRef<number | null>(null);
   const originalTitleRef = useRef<string>("");
 
@@ -501,14 +512,25 @@ export default function AdminDashboard() {
           }
         }
 
-        setPendingAlertOrders(pendingList);
+        // تنظيف المعرّفات المؤقتة للطلبات التي لم تعد معلّقة
+        const currentPendingIds = new Set(pendingList.map((o) => o.id));
+        dismissedOrderIdsRef.current.forEach((dismissedId) => {
+          if (!currentPendingIds.has(dismissedId)) {
+            dismissedOrderIdsRef.current.delete(dismissedId);
+          }
+        });
+
+        const visiblePending = pendingList.filter(
+          (o) => !dismissedOrderIdsRef.current.has(o.id)
+        );
+        setPendingAlertOrders(visiblePending);
       }
     } catch {
       // تجاوز صامت عند تذبذب الشبكة
     }
   }, [router, syncDashboardSilently]);
 
-  // التحديث الأولي + الفحص الذكي كل 8 ثوانٍ + مزامنة صامتة كل 20 ثانية عند ظهور التبويب
+  // التحديث الأولي الفوري + فحص كل 5 ثوانٍ + استجابة فورية لرسائل Service Worker وعودة التركيز
   useEffect(() => {
     if (!isAuthenticated) return;
 
@@ -519,7 +541,7 @@ export default function AdminDashboard() {
 
     const pollInterval = setInterval(() => {
       void checkPendingOrders();
-    }, 8000);
+    }, 5000);
 
     const silentSyncInterval = setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -538,15 +560,46 @@ export default function AdminDashboard() {
         window.dispatchEvent(new CustomEvent("badem_admin_orders_sync"));
       }
     };
+
+    const handleWindowFocus = () => {
+      if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
+        void audioCtxRef.current.resume().catch(() => {});
+      }
+      void checkPendingOrders();
+    };
+
+    const handleServiceWorkerMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === "BADEM_NEW_ORDER_PUSH") {
+        void checkPendingOrders();
+      }
+    };
+
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleWindowFocus);
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+    }
 
     return () => {
       clearTimeout(initialTimer);
       clearInterval(pollInterval);
       clearInterval(silentSyncInterval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleWindowFocus);
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
+      }
     };
   }, [isAuthenticated, fetchData, checkPendingOrders, syncDashboardSilently]);
+
+  // إغلاق نافذة التنبيه مؤقتاً وإيقاف الجرس للطلبات المعروضة حالياً عند الضغط على ✕
+  const handleDismissAlertModal = useCallback(() => {
+    setPendingAlertOrders((prev) => {
+      prev.forEach((o) => dismissedOrderIdsRef.current.add(o.id));
+      return [];
+    });
+    setAcceptOrderError(null);
+  }, []);
 
   // ✅ قبول الطلب: تغيير حالته إلى baking وإزالة التنبيه وإيقاف الصوت
   const handleAcceptPendingOrder = useCallback(async (orderId: string) => {
@@ -572,6 +625,65 @@ export default function AdminDashboard() {
       setIsAcceptingOrder(false);
     }
   }, []);
+
+  // ✅ قبول جميع الطلبات المعلّقة دفعة واحدة وإيقاف الصوت وتصفير عدّاد الأيقونة
+  const handleAcceptAllPendingOrders = useCallback(async () => {
+    const targets = [...pendingAlertOrders];
+    if (targets.length === 0) return;
+
+    setIsAcceptingAllOrders(true);
+    setAcceptOrderError(null);
+    try {
+      const results = await Promise.allSettled(
+        targets.map(async (ord) => {
+          const res = await fetch("/api/admin/orders", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: ord.id, status: "baking" }),
+          });
+          if (!res.ok) {
+            throw new Error(ord.id);
+          }
+          return ord.id;
+        })
+      );
+
+      const acceptedIds = new Set<string>();
+      let failedCount = 0;
+
+      for (const r of results) {
+        if (r.status === "fulfilled") {
+          acceptedIds.add(r.value);
+        } else {
+          failedCount += 1;
+        }
+      }
+
+      if (acceptedIds.size > 0) {
+        setPendingAlertOrders((prev) => prev.filter((o) => !acceptedIds.has(o.id)));
+        setOrdersRefreshKey((k) => k + 1);
+        void syncDashboardSilently();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("badem_admin_orders_sync"));
+        }
+      }
+
+      if (failedCount === 0) {
+        if (typeof navigator !== "undefined") {
+          (navigator as BadgeCapableNavigator).clearAppBadge?.()?.catch(() => {});
+        }
+        showToast(`تم قبول جميع الطلبات (${acceptedIds.size}) وإيقاف الصوت بنجاح ✅`, "success");
+      } else if (acceptedIds.size > 0) {
+        setAcceptOrderError(`تم قبول ${acceptedIds.size} طلب، وتعذر قبول ${failedCount} طلب.`);
+        showToast(`تم قبول ${acceptedIds.size} طلب، وتعذر قبول ${failedCount} طلب.`, "error");
+      } else {
+        setAcceptOrderError("تعذر قبول الطلبات حالياً، يرجى التحقق من الاتصال والمحاولة مرة أخرى.");
+        showToast("تعذر قبول الطلبات حالياً.", "error");
+      }
+    } finally {
+      setIsAcceptingAllOrders(false);
+    }
+  }, [pendingAlertOrders, syncDashboardSilently, showToast]);
 
   const handleLogout = async () => {
     try {
@@ -784,7 +896,6 @@ export default function AdminDashboard() {
   );
 
   return (
-    <AdminFeedbackProvider>
     <div className="min-h-screen bg-[#FAF5ED] text-[#2D2321] font-sans select-none flex flex-col lg:flex-row">
       {/* القائمة الجانبية الثابتة على اليمين (شاشات lg فأعلى) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-72 lg:fixed lg:inset-y-0 lg:right-0 bg-[#32060B] text-white border-l border-[#C59B27]/25 shadow-2xl z-30">
@@ -954,10 +1065,13 @@ export default function AdminDashboard() {
       <NewOrderAlertModal
         orders={pendingAlertOrders}
         isAccepting={isAcceptingOrder}
+        isAcceptingAll={isAcceptingAllOrders}
         acceptError={acceptOrderError}
         isAudioUnlocked={soundEnabled}
         onUnlockAudio={handleEnableSoundWithTest}
         onAccept={handleAcceptPendingOrder}
+        onAcceptAll={handleAcceptAllPendingOrders}
+        onDismiss={handleDismissAlertModal}
       />
 
       {/* 🔐 نافذة تغيير كلمة مرور الإدارة */}
@@ -1075,6 +1189,5 @@ export default function AdminDashboard() {
         </div>
       )}
     </div>
-    </AdminFeedbackProvider>
   );
 }
