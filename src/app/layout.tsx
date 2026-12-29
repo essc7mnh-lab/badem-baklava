@@ -7,6 +7,7 @@ import { WishlistProvider } from "@/context/WishlistContext";
 import { ToastProvider } from "@/context/ToastContext";
 import { FlyingCartAnimation } from "@/components/cart/FlyingCartAnimation";
 import { UserProvider } from "@/context/UserContext";
+import { SpeedInsights } from '@vercel/speed-insights/next';
 
 const tajawal = Tajawal({
   subsets: ["arabic"],
@@ -117,6 +118,7 @@ export default function RootLayout({
                 <CartProvider>
                   <FlyingCartAnimation />
                   {children}
+                  <SpeedInsights />
                 </CartProvider>
               </WishlistProvider>
             </UserProvider>
