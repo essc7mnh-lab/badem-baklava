@@ -66,7 +66,7 @@ const ProfileModalDialog: React.FC = () => {
 
   const { language } = useLanguage();
   const isAr = language === "ar";
-  const { showToast } = useToast();
+  const { showToast, confirmAction } = useToast();
   const addressFormId = useId();
 
   // ✅ الاعتماد على الـ Context مباشرة كمصدر وحيد للحقيقة
@@ -140,12 +140,20 @@ const ProfileModalDialog: React.FC = () => {
     showToast(isAr ? "تمت إضافة العنوان وحفظه بنجاح! 📍" : "Address added successfully! 📍", "success");
   };
 
-  const handleClearCache = () => {
+  const handleClearCache = async () => {
     const confirmMessage = isAr 
       ? "هل أنت متأكد من تصفير كافة البيانات المحفوظة والبدء من جديد؟" 
       : "Are you sure you want to reset all stored data?";
 
-    if (window.confirm(confirmMessage)) {
+    const confirmed = await confirmAction({
+      title: isAr ? "تصفير البيانات المحفوظة" : "Reset Stored Data",
+      message: confirmMessage,
+      confirmText: isAr ? "تأكيد التصفير" : "Confirm Reset",
+      cancelText: isAr ? "إلغاء" : "Cancel",
+      variant: "danger",
+    });
+
+    if (confirmed) {
       resetAllUserData();
       setLocalName("");
       setLocalPhone("");

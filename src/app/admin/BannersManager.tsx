@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { translateToGourmetEnglish } from "@/lib/gourmetTranslator";
 import type { CategoryItem } from "./CategoriesManager";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface BannerItem {
   id: string;
@@ -39,6 +40,7 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
   categories,
   fetchData,
 }) => {
+  const { showToast, confirmAction } = useAdminFeedback();
   const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
   const [newBanner, setNewBanner] = useState({
     title_ar: "",
@@ -95,7 +97,7 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
     try {
       const file = files[0];
       if (file.size > 5 * 1024 * 1024) {
-        alert(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`);
+        showToast(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`, "error");
         return;
       }
 
@@ -110,7 +112,7 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
       setNewBanner((prev) => ({ ...prev, image_url: data.url }));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ غير متوقع";
-      alert("خطأ أثناء رفع الصورة: " + message);
+      showToast("خطأ أثناء رفع الصورة: " + message, "error");
     } finally {
       setUploadingImage(false);
       e.target.value = "";
@@ -119,7 +121,10 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
 
   const handleSaveBanner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newBanner.image_url) return alert("يرجى رفع صورة الإعلان أولاً");
+    if (!newBanner.image_url) {
+      showToast("يرجى رفع صورة الإعلان أولاً", "error");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -141,7 +146,7 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
-        alert("تم تحديث العرض بنجاح! ✏️");
+        showToast("تم تحديث العرض بنجاح! ✏️", "success");
       } else {
         const res = await fetch("/api/admin/banners", {
           method: "POST",
@@ -150,7 +155,7 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء النشر");
-        alert("تم نشر العرض بنجاح! 🎊");
+        showToast("تم نشر العرض بنجاح! 🎊", "success");
       }
 
       setEditingBannerId(null);
@@ -166,14 +171,20 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
       await fetchData();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
-      alert("تعذر حفظ البانر: " + message);
+      showToast("تعذر حفظ البانر: " + message, "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDeleteBanner = async (id: string) => {
-    if (confirm("هل أنت متأكد من حذف هذا العرض؟")) {
+    const confirmed = await confirmAction({
+      title: "حذف العرض الترويجي",
+      message: "هل أنت متأكد من حذف هذا العرض؟",
+      confirmText: "حذف العرض",
+      variant: "danger",
+    });
+    if (confirmed) {
       try {
         const res = await fetch(`/api/admin/banners?id=${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -183,7 +194,7 @@ export const BannersManager: React.FC<BannersManagerProps> = ({
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-        alert("تعذر الحذف: " + message);
+        showToast("تعذر الحذف: " + message, "error");
       }
     }
   };

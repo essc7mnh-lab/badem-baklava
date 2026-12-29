@@ -22,6 +22,7 @@ import {
   Activity,
 } from "lucide-react";
 import { NumericInput } from "./NumericInput";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface CouponItem {
   id: string;
@@ -72,6 +73,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
   coupons,
   fetchData,
 }) => {
+  const { showToast, confirmAction } = useAdminFeedback();
   const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
   const [editingCouponIsActive, setEditingCouponIsActive] = useState<boolean>(true);
   const [togglingCouponId, setTogglingCouponId] = useState<string | null>(null);
@@ -115,7 +117,8 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
   const handleSaveCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCoupon.code || !newCoupon.discount_percent) {
-      return alert("يرجى إدخال رمز الكوبون ونسبة الخصم");
+      showToast("يرجى إدخال رمز الكوبون ونسبة الخصم", "error");
+      return;
     }
 
     setIsSubmitting(true);
@@ -148,7 +151,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
-        alert("تم تحديث شروط الكوبون والإشعار بنجاح! ✏️");
+        showToast("تم تحديث شروط الكوبون والإشعار بنجاح! ✏️", "success");
       } else {
         const res = await fetch("/api/admin/coupons", {
           method: "POST",
@@ -157,7 +160,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-        alert("تم تفعيل الكوبون وبثه في الإشعارات بنجاح! 🏷️");
+        showToast("تم تفعيل الكوبون وبثه في الإشعارات بنجاح! 🏷️", "success");
       }
 
       setEditingCouponId(null);
@@ -176,7 +179,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
       await fetchData();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
-      alert("تعذر حفظ الكوبون: " + message);
+      showToast("تعذر حفظ الكوبون: " + message, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -213,14 +216,20 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
       await fetchData();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "تعذر تغيير حالة الكوبون";
-      alert("خطأ: " + message);
+      showToast("خطأ: " + message, "error");
     } finally {
       setTogglingCouponId(null);
     }
   };
 
   const handleDeleteCoupon = async (id: string) => {
-    if (confirm("هل أنت متأكد من حذف هذا الكوبون نهائياً؟")) {
+    const confirmed = await confirmAction({
+      title: "حذف الكوبون نهائياً",
+      message: "هل أنت متأكد من حذف هذا الكوبون نهائياً؟",
+      confirmText: "حذف الكوبون",
+      variant: "danger",
+    });
+    if (confirmed) {
       try {
         const res = await fetch(`/api/admin/coupons?id=${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -230,7 +239,7 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-        alert("تعذر الحذف: " + message);
+        showToast("تعذر الحذف: " + message, "error");
       }
     }
   };
@@ -354,9 +363,17 @@ export const CouponsManager: React.FC<CouponsManagerProps> = ({
                 dir="ltr"
                 placeholder="مثال: BADEM15 أو ROYAL20"
                 value={newCoupon.code}
-                onChange={(e) => setNewCoupon({ ...newCoupon, code: e.target.value })}
+                onChange={(e) =>
+                  setNewCoupon({
+                    ...newCoupon,
+                    code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
+                  })
+                }
                 className="w-full bg-[#FAF5ED]/70 border border-stone-200 rounded-xl px-3 py-2.5 uppercase font-mono font-bold text-right focus:outline-hidden focus:border-[#4A0E17] focus:ring-2 focus:ring-[#4A0E17]/15 transition"
               />
+              <p className="mt-1 text-[10.5px] font-bold text-stone-500">
+                حروف إنجليزية وأرقام فقط (مثال: BADEM15 أو VIP-2026) — بدون علامة # أو مسافات
+              </p>
             </div>
             <div>
               <label className="block font-bold text-stone-700 mb-1">نسبة الخصم (%) *:</label>

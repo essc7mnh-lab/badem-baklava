@@ -27,6 +27,7 @@ import {
 } from "@/lib/gourmetTranslator";
 import type { CategoryItem } from "./CategoriesManager";
 import { NumericInput } from "./NumericInput";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface WeightPrices {
   quarter?: number | string;
@@ -64,6 +65,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
   fetchData,
   setProducts,
 }) => {
+  const { showToast, confirmAction } = useAdminFeedback();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [newProd, setNewProd] = useState({
@@ -189,7 +191,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         if (file.size > 5 * 1024 * 1024) {
-          alert(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`);
+          showToast(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`, "error");
           continue;
         }
 
@@ -209,7 +211,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ غير متوقع";
-      alert("خطأ أثناء رفع الصورة: " + message);
+      showToast("خطأ أثناء رفع الصورة: " + message, "error");
     } finally {
       setUploadingImage(false);
       e.target.value = "";
@@ -231,7 +233,8 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       : null;
 
     if (!newProd.title_ar || isNaN(parsedBasePrice) || parsedBasePrice <= 0 || !primaryImg) {
-      return alert("يرجى إكمال بيانات الصنف والسعر وصورة واحدة على الأقل.");
+      showToast("يرجى إكمال بيانات الصنف والسعر وصورة واحدة على الأقل.", "error");
+      return;
     }
 
     // تجهيز أسعار الأوزان الثلاثة
@@ -276,7 +279,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
-        alert("تم تحديث المنتج وأسعاره بنجاح! ✏️");
+        showToast("تم تحديث المنتج وأسعاره بنجاح! ✏️", "success");
       } else {
         const res = await fetch("/api/admin/products", {
           method: "POST",
@@ -285,7 +288,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-        alert("تم حفظ المنتج الجديد وأسعار أوزانه بنجاح!");
+        showToast("تم حفظ المنتج الجديد وأسعار أوزانه بنجاح!", "success");
       }
 
       resetForm();
@@ -293,7 +296,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       await fetchData();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
-      alert("تعذر حفظ المنتج: " + message);
+      showToast("تعذر حفظ المنتج: " + message, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -302,7 +305,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
   const handleSaveQuickPrice = async (prodId: string) => {
     const cleanNum = parseFloat(tempPriceValue.replace(/[,،]/g, "."));
     if (isNaN(cleanNum) || cleanNum <= 0) {
-      alert("يرجى إدخال سعر صحيح أكبر من الصفر.");
+      showToast("يرجى إدخال سعر صحيح أكبر من الصفر.", "error");
       return;
     }
 
@@ -321,7 +324,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       if (!res.ok) throw new Error(data.error || "فشل التحديث");
     } catch (err: unknown) {
       console.error("Failed to update quick price:", err);
-      alert("تعذر تحديث السعر، يرجى المحاولة مرة أخرى.");
+      showToast("تعذر تحديث السعر، يرجى المحاولة مرة أخرى.", "error");
       await fetchData();
     }
   };
@@ -343,13 +346,19 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
       if (!res.ok) throw new Error(data.error || "فشل التحديث");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل التحديث";
-      alert("تعذر تحديث حالة الصنف: " + msg);
+      showToast("تعذر تحديث حالة الصنف: " + msg, "error");
       await fetchData();
     }
   };
 
   const handleDeleteProduct = async (id: string) => {
-    if (confirm("هل أنت متأكد من حذف هذا المنتج نهائياً؟")) {
+    const confirmed = await confirmAction({
+      title: "حذف المنتج نهائياً",
+      message: "هل أنت متأكد من حذف هذا المنتج نهائياً؟",
+      confirmText: "حذف المنتج",
+      variant: "danger",
+    });
+    if (confirmed) {
       try {
         const res = await fetch(`/api/admin/products?id=${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -359,7 +368,7 @@ export const ProductsManager: React.FC<ProductsManagerProps> = ({
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-        alert("تعذر الحذف: " + message);
+        showToast("تعذر الحذف: " + message, "error");
       }
     }
   };

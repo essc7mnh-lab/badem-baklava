@@ -28,6 +28,7 @@ import {
 import { useLanguage } from "@/context/LanguageContext";
 import { useCart } from "@/context/CartContext";
 import { useUser } from "@/context/UserContext";
+import { useToast } from "@/context/ToastContext";
 import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
 import { markCouponAsUsed } from "@/lib/usedCoupons";
 
@@ -76,6 +77,7 @@ interface CartProductItem {
 export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose }) => {
   const { language, dir } = useLanguage();
   const isAr = language === "ar";
+  const { showToast } = useToast();
   const detailsFormId = useId();
 
   // استدعاء بيانات السلة
@@ -193,7 +195,10 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
   // 📍 تحديد الموقع الجغرافي واستخراج المدينة والحي والشارع بذكاء واحترافية
   const handleGetLocation = () => {
     if (typeof window === "undefined" || !navigator.geolocation) {
-      alert(isAr ? "متصفحك لا يدعم ميزة تحديد الموقع الجغرافي" : "Geolocation is not supported by your browser");
+      showToast(
+        isAr ? "متصفحك لا يدعم ميزة تحديد الموقع الجغرافي" : "Geolocation is not supported by your browser",
+        "error"
+      );
       return;
     }
 
@@ -279,10 +284,11 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
 
             if (!isInsideRiyadh) {
               setTimeout(() => {
-                alert(
+                showToast(
                   isAr
                     ? `📍 تم تحديد موقعك في (${detectedCity}).\nنعتذر منك، خدمة التوصيل متوفرة حالياً داخل مدينة الرياض فقط 🚚.`
-                    : `📍 Detected location: (${detectedCity}).\nDelivery is currently available in Riyadh only.`
+                    : `📍 Detected location: (${detectedCity}).\nDelivery is currently available in Riyadh only.`,
+                  "info"
                 );
               }, 300);
             }
@@ -296,10 +302,11 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
       (error) => {
         setIsLocating(false);
         console.warn("Geolocation permission error:", error.message);
-        alert(
+        showToast(
           isAr
             ? "يرجى تفعيل صلاحية الموقع في متصفحك ليتم تحديد موقعك آلياً."
-            : "Please enable location permission in your browser."
+            : "Please enable location permission in your browser.",
+          "info"
         );
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
@@ -353,21 +360,21 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
     e.preventDefault();
 
     if (!customerName.trim() || !phone.trim()) {
-      alert(isAr ? "يرجى إدخال اسم العميل ورقم الجوال." : "Please enter your name and phone number.");
+      showToast(isAr ? "يرجى إدخال اسم العميل ورقم الجوال." : "Please enter your name and phone number.", "error");
       return;
     }
 
     if (deliveryMode === "delivery") {
       if (!isCityValid) {
-        alert(isAr ? "عذراً، التوصيل متاح حالياً داخل مدينة الرياض فقط." : "Delivery is currently available in Riyadh only.");
+        showToast(isAr ? "عذراً، التوصيل متاح حالياً داخل مدينة الرياض فقط." : "Delivery is currently available in Riyadh only.", "error");
         return;
       }
       if (!district.trim() || district.trim().length < 2) {
-        alert(isAr ? "يرجى كتابة اسم الحي السكني بدقة." : "Please enter your district.");
+        showToast(isAr ? "يرجى كتابة اسم الحي السكني بدقة." : "Please enter your district.", "error");
         return;
       }
       if (!street.trim() || street.trim().length < 3) {
-        alert(isAr ? "يرجى إدخال اسم الشارع وتفاصيل المنزل (أو رقم الفيلا) بدقة لإتمام التوصيل." : "Please enter your street and house details.");
+        showToast(isAr ? "يرجى إدخال اسم الشارع وتفاصيل المنزل (أو رقم الفيلا) بدقة لإتمام التوصيل." : "Please enter your street and house details.", "error");
         return;
       }
     }
@@ -381,10 +388,11 @@ export const CheckoutSystem: React.FC<CheckoutSystemProps> = ({ isOpen, onClose 
       const rejectionReason =
         validation.message ||
         (isAr ? "كود الخصم غير صالح أو لم يعد مستوفياً للشروط." : "Coupon is invalid.");
-      alert(
+      showToast(
         isAr
           ? `⚠️ تنبيه:\n${rejectionReason}\n\nسيتم الآن إزالة الكوبون ومتابعة الطلب بالسعر الأساسي.`
-          : `⚠️ Notice:\n${rejectionReason}\n\nThe coupon will be removed to proceed.`
+          : `⚠️ Notice:\n${rejectionReason}\n\nThe coupon will be removed to proceed.`,
+        "info"
       );
 
       removeCoupon();
@@ -460,15 +468,15 @@ ${payMethodTitle}
     if (isProcessing) return;
     if (deliveryMode === "delivery") {
       if (!isCityValid) {
-        alert(isAr ? "عذراً، التوصيل متاح حالياً داخل مدينة الرياض فقط." : "Delivery is currently available in Riyadh only.");
+        showToast(isAr ? "عذراً، التوصيل متاح حالياً داخل مدينة الرياض فقط." : "Delivery is currently available in Riyadh only.", "error");
         return;
       }
       if (!district.trim() || district.trim().length < 2) {
-        alert(isAr ? "يرجى كتابة اسم الحي السكني بشكل صحيح." : "Please enter a valid district name.");
+        showToast(isAr ? "يرجى كتابة اسم الحي السكني بشكل صحيح." : "Please enter a valid district name.", "error");
         return;
       }
       if (!street.trim() || street.trim().length < 3) {
-        alert(isAr ? "يرجى إدخال الشارع وتفاصيل المنزل لإتمام التوصيل." : "Please enter street and house details.");
+        showToast(isAr ? "يرجى إدخال الشارع وتفاصيل المنزل لإتمام التوصيل." : "Please enter street and house details.", "error");
         return;
       }
     }
@@ -568,7 +576,10 @@ ${payMethodTitle}
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطأ غير متوقع";
       console.error("Order processing error:", err);
-      alert(msg || (isAr ? "حدث خطأ أثناء معالجة الطلب، يرجى المحاولة مرة أخرى." : "Error processing order."));
+      showToast(
+        msg || (isAr ? "حدث خطأ أثناء معالجة الطلب، يرجى المحاولة مرة أخرى." : "Error processing order."),
+        "error"
+      );
     } finally {
       setIsProcessing(false);
     }

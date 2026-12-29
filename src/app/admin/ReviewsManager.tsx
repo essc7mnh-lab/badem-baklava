@@ -21,6 +21,7 @@ import {
   ChevronLeft,
   Calendar,
 } from "lucide-react";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface Review {
   id: string;
@@ -58,6 +59,7 @@ function formatRiyadhReviewDate(iso?: string): string {
 }
 
 export const ReviewsManager: React.FC = () => {
+  const { confirmAction } = useAdminFeedback();
   const [reviews, setReviews] = useState<Review[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -169,7 +171,13 @@ export const ReviewsManager: React.FC = () => {
   };
 
   const handleDeleteReview = async (id: string) => {
-    if (!window.confirm("هل أنت متأكد من حذف هذا التعليق نهائياً؟")) return;
+    const confirmed = await confirmAction({
+      title: "حذف التقييم نهائياً",
+      message: "هل أنت متأكد من حذف هذا التعليق نهائياً؟",
+      confirmText: "حذف التقييم",
+      variant: "danger",
+    });
+    if (!confirmed) return;
 
     try {
       const res = await fetch(`/api/admin/reviews?id=${encodeURIComponent(id)}`, {

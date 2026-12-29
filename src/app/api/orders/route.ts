@@ -8,6 +8,7 @@ import {
   VIP_CUSTOMER_COOKIE,
   VIP_COOKIE_MAX_AGE,
 } from "@/lib/vipCookie";
+import { sendAdminNewOrderPush } from "@/lib/webPush";
 
 const SAUDI_CITIES = ["الرياض"];
 const MAX_CART_ITEMS = 50;
@@ -532,6 +533,25 @@ export async function POST(req: NextRequest) {
       final_total: number;
       items: VerifiedOrderItem[];
     };
+
+    // 🔔 إرسال إشعار Web Push فوري للأدمن + تحديث عدّاد الأيقونة (بشكل آمن غير معطّل)
+    if (!resultData.already_exists) {
+      try {
+        const { count: pendingCount } = await supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .or("status.is.null,status.eq.pending");
+
+        await sendAdminNewOrderPush({
+          orderNumber: resultData.order_id,
+          customerName: customerName.trim(),
+          totalAmount: Number(resultData.final_total),
+          pendingCount: pendingCount ?? 1,
+        });
+      } catch (pushErr) {
+        console.warn("Admin new-order push failed:", pushErr);
+      }
+    }
 
     const response = NextResponse.json({
       success: true,

@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { formatCurrency } from "@/lib/orderPricing";
 import { sanitizeExcelCell } from "@/lib/excelExport";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface AggregatedCustomer {
   phone: string;
@@ -46,6 +47,7 @@ function formatRiyadhDate(iso?: string): string {
 }
 
 export const CustomersManager: React.FC = () => {
+  const { showToast } = useAdminFeedback();
   const [customers, setCustomers] = useState<AggregatedCustomer[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -116,7 +118,7 @@ export const CustomersManager: React.FC = () => {
   // تصدير دليل العملاء إلى ملف Excel
   const exportCustomersToExcel = () => {
     if (customersList.length === 0) {
-      alert("لا يوجد عملاء مسجلون للتصدير.");
+      showToast("لا يوجد عملاء مسجلون للتصدير.", "info");
       return;
     }
 

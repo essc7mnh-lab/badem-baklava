@@ -36,6 +36,8 @@ import { BoxBuilderSettings } from "./BoxBuilderSettings";
 import { ReviewsManager } from "./ReviewsManager";
 import { CustomersManager } from "./CustomersManager";
 import { NewOrderAlertModal } from "./NewOrderAlertModal";
+import { AdminFeedbackProvider } from "./AdminFeedbackProvider";
+import { registerServiceWorker, subscribeToWebPush } from "@/lib/pushClient";
 
 type AdminTab =
   | "orders"
@@ -47,6 +49,13 @@ type AdminTab =
   | "loyalty"
   | "box_settings"
   | "reviews";
+
+type BadgeCapableNavigator = Omit<Navigator, "setAppBadge" | "clearAppBadge"> & {
+  setAppBadge?: (count?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+};
+
+const SOUND_PREF_KEY = "badem_admin_sound_enabled";
 
 export default function AdminDashboard() {
   const router = useRouter();
@@ -71,7 +80,15 @@ export default function AdminDashboard() {
   const [pendingAlertOrders, setPendingAlertOrders] = useState<AdminOrder[]>([]);
   const [isAcceptingOrder, setIsAcceptingOrder] = useState<boolean>(false);
   const [acceptOrderError, setAcceptOrderError] = useState<string | null>(null);
-  const [isAudioUnlocked, setIsAudioUnlocked] = useState<boolean>(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      const saved = window.localStorage.getItem(SOUND_PREF_KEY);
+      return saved === null ? true : saved !== "false";
+    } catch {
+      return true;
+    }
+  });
 
   // نافذة تغيير كلمة مرور الإدارة
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -82,6 +99,8 @@ export default function AdminDashboard() {
   const [passwordFeedback, setPasswordFeedback] = useState<{ text: string; isError: boolean } | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const notificationRequestedRef = useRef<boolean>(false);
+  const pushSubscribedRef = useRef<boolean>(false);
   const notifiedOrderIdsRef = useRef<Set<string>>(new Set());
   const prevPendingCountRef = useRef<number | null>(null);
   const originalTitleRef = useRef<string>("");
@@ -110,105 +129,217 @@ export default function AdminDashboard() {
     };
   }, [router]);
 
-  // 🔔 نغمة جرس ملكية مزدوجة للطلبات الجديدة (Web Audio API)
+  // 🔊 تهيئة أو إيقاظ AudioContext بشكل صامت وآمن
+  const getOrCreateAudioContext = useCallback((): AudioContext | null => {
+    if (typeof window === "undefined") return null;
+    const AudioCtxClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtxClass) return null;
+
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+      audioCtxRef.current = new AudioCtxClass();
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  // 🔔 نغمة جرس بوتيك ملكية ثلاثية صاعدة (C6 ← E6 ← G6) بمزج sine + triangle + overtone 2x
   const playLuxuryOrderAlert = useCallback(() => {
     try {
-      const AudioCtxClass =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtxClass) return;
+      const ctx = getOrCreateAudioContext();
+      if (!ctx) return;
 
-      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-        audioCtxRef.current = new AudioCtxClass();
-      }
+      const scheduleRoyalChime = (audioCtx: AudioContext) => {
+        if (audioCtx.state !== "running") return;
+        const now = audioCtx.currentTime;
+        const notes = [
+          { offset: 0, freq: 1046.5 }, // C6
+          { offset: 0.16, freq: 1318.5 }, // E6
+          { offset: 0.32, freq: 1568.0 }, // G6
+        ];
 
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") {
-        void ctx.resume();
-      }
-      if (ctx.state !== "running") return;
+        for (const note of notes) {
+          const startTime = now + note.offset;
+          const attackEnd = startTime + 0.008;
+          const decayEnd = attackEnd + 0.55;
 
-      const now = ctx.currentTime;
+          const masterGain = audioCtx.createGain();
+          masterGain.gain.setValueAtTime(0.0001, startTime);
+          masterGain.gain.linearRampToValueAtTime(0.34, attackEnd);
+          masterGain.gain.exponentialRampToValueAtTime(0.0001, decayEnd);
+          masterGain.connect(audioCtx.destination);
 
-      const playChime = (startOffset: number, freqStart: number, freqEnd: number) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+          // الموجة الأساسية الدافئة (sine)
+          const sineOsc = audioCtx.createOscillator();
+          const sineGain = audioCtx.createGain();
+          sineOsc.type = "sine";
+          sineOsc.frequency.setValueAtTime(note.freq, startTime);
+          sineGain.gain.setValueAtTime(0.65, startTime);
+          sineOsc.connect(sineGain);
+          sineGain.connect(masterGain);
 
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freqStart, now + startOffset);
-        osc.frequency.exponentialRampToValueAtTime(freqEnd, now + startOffset + 0.14);
+          // موجة مثلثية لوضوح الجرس (triangle)
+          const triOsc = audioCtx.createOscillator();
+          const triGain = audioCtx.createGain();
+          triOsc.type = "triangle";
+          triOsc.frequency.setValueAtTime(note.freq, startTime);
+          triGain.gain.setValueAtTime(0.25, startTime);
+          triOsc.connect(triGain);
+          triGain.connect(masterGain);
 
-        gain.gain.setValueAtTime(0.001, now + startOffset);
-        gain.gain.linearRampToValueAtTime(0.32, now + startOffset + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + 0.85);
+          // نغمة توافقية خفيفة (overtone 2x) لبريق بوتيك فاخر
+          const overtoneOsc = audioCtx.createOscillator();
+          const overtoneGain = audioCtx.createGain();
+          overtoneOsc.type = "sine";
+          overtoneOsc.frequency.setValueAtTime(note.freq * 2, startTime);
+          overtoneGain.gain.setValueAtTime(0.12, startTime);
+          overtoneOsc.connect(overtoneGain);
+          overtoneGain.connect(masterGain);
 
-        osc.connect(gain);
-        gain.connect(ctx.destination);
+          sineOsc.start(startTime);
+          triOsc.start(startTime);
+          overtoneOsc.start(startTime);
 
-        osc.start(now + startOffset);
-        osc.stop(now + startOffset + 0.88);
+          const stopTime = decayEnd + 0.02;
+          sineOsc.stop(stopTime);
+          triOsc.stop(stopTime);
+          overtoneOsc.stop(stopTime);
+        }
       };
 
-      // رنّتان متتاليتان واضحتان وفخمتان
-      playChime(0, 587.33, 880);
-      playChime(0.26, 880, 1174.66);
+      if (ctx.state === "running") {
+        scheduleRoyalChime(ctx);
+      } else {
+        void ctx
+          .resume()
+          .then(() => {
+            scheduleRoyalChime(ctx);
+          })
+          .catch(() => {
+            // تجاوز صامت إذا حظر المتصفح التشغيل قبل أول تفاعل
+          });
+      }
     } catch (e) {
       console.warn("Audio trigger error:", e);
     }
-  }, []);
+  }, [getOrCreateAudioContext]);
 
-  // 🔓 فك حظر الصوت في المتصفح وطلب صلاحية إشعارات سطح المكتب
-  const unlockAudio = useCallback(
-    (playTestTone = false) => {
+  // 📡 تسجيل Service Worker والاشتراك التلقائي في Web Push للأدمن عند منح إذن الإشعارات
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void registerServiceWorker();
+    if (
+      !pushSubscribedRef.current &&
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      pushSubscribedRef.current = true;
+      void subscribeToWebPush("admin", false);
+    }
+  }, [isAuthenticated]);
+
+  // 🔓 مستمع عام صامت لإيقاظ AudioContext وطلب إذن إشعارات النظام بهدوء مع أول تفاعل
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const wakeAudioAndNotifications = () => {
       try {
-        const AudioCtxClass =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtxClass) {
-          if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-            audioCtxRef.current = new AudioCtxClass();
-          }
-          const ctx = audioCtxRef.current;
-          void ctx.resume().then(() => {
-            if (ctx.state === "running") {
-              setIsAudioUnlocked(true);
-              if (playTestTone) playLuxuryOrderAlert();
-            }
-          });
+        const ctx = getOrCreateAudioContext();
+        if (ctx && ctx.state === "suspended") {
+          void ctx.resume().catch(() => {});
         }
-        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
-          void Notification.requestPermission();
+        if (
+          !notificationRequestedRef.current &&
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          Notification.permission === "default"
+        ) {
+          notificationRequestedRef.current = true;
+          void Notification.requestPermission()
+            .then((perm) => {
+              if (perm === "granted" && !pushSubscribedRef.current) {
+                pushSubscribedRef.current = true;
+                void subscribeToWebPush("admin", false);
+              }
+            })
+            .catch(() => {});
+        } else if (
+          !pushSubscribedRef.current &&
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        ) {
+          pushSubscribedRef.current = true;
+          void subscribeToWebPush("admin", false);
         }
       } catch {
         // تجاوز صامت
       }
-    },
-    [playLuxuryOrderAlert]
-  );
-
-  // فك حظر الصوت تلقائياً مع أول نقرة أو لمسة للأدمن داخل اللوحة
-  useEffect(() => {
-    if (!isAuthenticated || isAudioUnlocked) return;
-    const handleFirstInteraction = () => unlockAudio(false);
-    window.addEventListener("pointerdown", handleFirstInteraction, { once: true });
-    window.addEventListener("keydown", handleFirstInteraction, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", handleFirstInteraction);
-      window.removeEventListener("keydown", handleFirstInteraction);
     };
-  }, [isAuthenticated, isAudioUnlocked, unlockAudio]);
 
-  // 🔁 تكرار الجرس كل 2.8 ثانية ولا يتوقف إلا عندما تصبح الطلبات المعلّقة = 0
+    const events: Array<keyof WindowEventMap> = [
+      "pointerdown",
+      "touchstart",
+      "keydown",
+      "click",
+    ];
+    for (const evt of events) {
+      window.addEventListener(evt, wakeAudioAndNotifications, { passive: true });
+    }
+    return () => {
+      for (const evt of events) {
+        window.removeEventListener(evt, wakeAudioAndNotifications);
+      }
+    };
+  }, [isAuthenticated, getOrCreateAudioContext]);
+
+  // 🔕 تبديل كتم/تشغيل الجرس مع حفظ الاختيار في localStorage وتشغيل نغمة اختبار عند التفعيل
+  const handleToggleSound = useCallback(() => {
+    const nextEnabled = !soundEnabled;
+    setSoundEnabled(nextEnabled);
+    try {
+      window.localStorage.setItem(SOUND_PREF_KEY, String(nextEnabled));
+    } catch {
+      // تجاوز صامت
+    }
+    if (nextEnabled) {
+      playLuxuryOrderAlert();
+    }
+  }, [soundEnabled, playLuxuryOrderAlert]);
+
+  const handleEnableSoundWithTest = useCallback(() => {
+    setSoundEnabled(true);
+    try {
+      window.localStorage.setItem(SOUND_PREF_KEY, "true");
+    } catch {
+      // تجاوز صامت
+    }
+    playLuxuryOrderAlert();
+  }, [playLuxuryOrderAlert]);
+
+  // 🔁 تكرار الجرس الملكي كل 2.6 ثانية طالما يوجد طلب جديد والصوت مفعّل
   useEffect(() => {
-    if (pendingAlertOrders.length === 0) return;
+    if (pendingAlertOrders.length === 0 || !soundEnabled) return;
 
     playLuxuryOrderAlert();
     const alarmTimer = setInterval(() => {
       playLuxuryOrderAlert();
-    }, 2800);
+    }, 2600);
 
     return () => clearInterval(alarmTimer);
-  }, [pendingAlertOrders.length, isAudioUnlocked, playLuxuryOrderAlert]);
+  }, [pendingAlertOrders.length, soundEnabled, playLuxuryOrderAlert]);
+
+  // 🔴 عدّاد الأيقونة الرقمي مثل الواتساب (App Badging API)
+  useEffect(() => {
+    if (typeof navigator === "undefined") return;
+    const nav = navigator as BadgeCapableNavigator;
+    if (pendingAlertOrders.length > 0) {
+      nav.setAppBadge?.(pendingAlertOrders.length)?.catch(() => {});
+    } else {
+      nav.clearAppBadge?.()?.catch(() => {});
+    }
+  }, [pendingAlertOrders.length]);
 
   // 🔴 وميض عنوان التبويب في المتصفح أثناء وجود طلبات بانتظار القبول
   useEffect(() => {
@@ -345,7 +476,7 @@ export default function AdminDashboard() {
         if (newlyArrived.length > 0) {
           newlyArrived.forEach((o) => notifiedOrderIdsRef.current.add(o.id));
 
-          // إشعار سطح المكتب إذا كانت الصلاحية ممنوحة
+          // إشعار النظام الأصلي عند وصول طلب جديد (يعمل حتى عند تصغير النافذة أو الخمول)
           if (
             typeof window !== "undefined" &&
             "Notification" in window &&
@@ -353,9 +484,12 @@ export default function AdminDashboard() {
           ) {
             const first = newlyArrived[0];
             new Notification("🔔 طلب جديد في متجر بادم!", {
-              body: `طلب #${first.id} من ${first.customer_name || "عميل جديد"}`,
+              body:
+                newlyArrived.length > 1
+                  ? `لديك ${newlyArrived.length} طلبات جديدة — آخرها #${first.id} من ${first.customer_name || "عميل جديد"}`
+                  : `طلب #${first.id} من ${first.customer_name || "عميل جديد"}`,
               icon: "/icon-192.png",
-              tag: first.id,
+              tag: "badem-new-order",
             });
           }
         }
@@ -396,6 +530,9 @@ export default function AdminDashboard() {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        if (audioCtxRef.current && audioCtxRef.current.state === "suspended") {
+          void audioCtxRef.current.resume().catch(() => {});
+        }
         void checkPendingOrders();
         void syncDashboardSilently();
         window.dispatchEvent(new CustomEvent("badem_admin_orders_sync"));
@@ -610,16 +747,16 @@ export default function AdminDashboard() {
       <div className="p-3.5 border-t border-white/10 space-y-2 bg-black/20">
         <button
           type="button"
-          onClick={() => unlockAudio(true)}
-          title={isAudioUnlocked ? "تجربة صوت الجرس" : "اضغط لتفعيل صوت تنبيه الطلبات"}
+          onClick={handleToggleSound}
+          title={soundEnabled ? "اضغط لكتم جرس التنبيهات" : "اضغط لتفعيل جرس التنبيهات وتجربة النغمة"}
           className={`w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-black cursor-pointer active:scale-[0.98] transition border ${
-            isAudioUnlocked
+            soundEnabled
               ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30"
-              : "bg-amber-400 text-[#32060B] border-amber-300 animate-pulse hover:bg-amber-300"
+              : "bg-white/10 text-stone-300 border-white/15 hover:bg-white/20"
           }`}
         >
-          {isAudioUnlocked ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-          <span>{isAudioUnlocked ? "الجرس مفعّل" : "فعّل صوت الطلبات"}</span>
+          {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          <span>{soundEnabled ? "الجرس مفعّل" : "الجرس مكتوم"}</span>
         </button>
 
         <div className="grid grid-cols-2 gap-2">
@@ -647,6 +784,7 @@ export default function AdminDashboard() {
   );
 
   return (
+    <AdminFeedbackProvider>
     <div className="min-h-screen bg-[#FAF5ED] text-[#2D2321] font-sans select-none flex flex-col lg:flex-row">
       {/* القائمة الجانبية الثابتة على اليمين (شاشات lg فأعلى) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-72 lg:fixed lg:inset-y-0 lg:right-0 bg-[#32060B] text-white border-l border-[#C59B27]/25 shadow-2xl z-30">
@@ -678,15 +816,15 @@ export default function AdminDashboard() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => unlockAudio(true)}
-            title={isAudioUnlocked ? "الجرس مفعّل" : "فعّل صوت الطلبات"}
+            onClick={handleToggleSound}
+            title={soundEnabled ? "الجرس مفعّل — اضغط للكتم" : "الجرس مكتوم — اضغط للتفعيل"}
             className={`w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition border ${
-              isAudioUnlocked
+              soundEnabled
                 ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40"
-                : "bg-amber-400 text-[#32060B] border-amber-300 animate-pulse"
+                : "bg-white/10 text-stone-300 border-white/15"
             }`}
           >
-            {isAudioUnlocked ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
           <button
             type="button"
@@ -758,6 +896,7 @@ export default function AdminDashboard() {
           <main>
             {activeTab === "orders" && (
               <OrdersManager
+                products={products}
                 productsCount={products.length}
                 couponsCount={coupons.length}
                 refreshKey={ordersRefreshKey}
@@ -816,8 +955,8 @@ export default function AdminDashboard() {
         orders={pendingAlertOrders}
         isAccepting={isAcceptingOrder}
         acceptError={acceptOrderError}
-        isAudioUnlocked={isAudioUnlocked}
-        onUnlockAudio={() => unlockAudio(true)}
+        isAudioUnlocked={soundEnabled}
+        onUnlockAudio={handleEnableSoundWithTest}
         onAccept={handleAcceptPendingOrder}
       />
 
@@ -936,5 +1075,6 @@ export default function AdminDashboard() {
         </div>
       )}
     </div>
+    </AdminFeedbackProvider>
   );
 }

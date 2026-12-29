@@ -82,6 +82,8 @@ function getStatusMeta(status?: string) {
       return { step: 2, label: "🚚 مع المندوب", cls: "bg-blue-50 text-blue-800 border-blue-200" };
     case "completed":
       return { step: 3, label: "✅ مكتمل ومسلم", cls: "bg-emerald-50 text-emerald-800 border-emerald-200" };
+    case "cancelled":
+      return { step: 0, label: "❌ ملغي / مسترجع", cls: "bg-rose-50 text-rose-800 border-rose-200" };
     case "pending":
     default:
       return { step: 1, label: "⏳ قيد الانتظار", cls: "bg-amber-50 text-amber-800 border-amber-200" };
@@ -282,6 +284,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
               <option value="pending">📦 استلام الطلب</option>
               <option value="delivering">🚚 مع المندوب</option>
               <option value="completed">✅ مكتمل ومسلم</option>
+              <option value="cancelled">❌ ملغي / مسترجع</option>
             </select>
           </div>
         </div>
@@ -446,6 +449,7 @@ export const OrderCard: React.FC<OrderCardProps> = ({
             <option value="pending">📦 الحالة: استلام الطلب</option>
             <option value="delivering">🚚 الحالة: مع المندوب</option>
             <option value="completed">✅ الحالة: مكتمل ومسلم</option>
+            <option value="cancelled">❌ الحالة: ملغي / مسترجع</option>
           </select>
 
           <div className={`grid ${fin.isPickup ? "grid-cols-4" : "grid-cols-5"} gap-1.5`}>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminSession } from "@/lib/adminAuth";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { sendVipBroadcastCouponPush } from "@/lib/webPush";
 
 const COUPON_CODE_REGEX = /^[A-Z0-9_-]{2,40}$/;
 
@@ -148,12 +149,30 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = getSupabaseAdmin();
-    const { error } = await supabase.from("coupons").insert([cleanPayload]);
+    const { data: inserted, error } = await supabase
+      .from("coupons")
+      .insert([cleanPayload])
+      .select("code, discount_percent, is_broadcast, is_active, broadcast_title, created_at")
+      .single();
     if (error) {
       if (error.code === "23505") {
         return NextResponse.json({ error: "رمز الكوبون مستخدم مسبقاً." }, { status: 409 });
       }
       throw error;
+    }
+
+    // 🔔 إرسال إشعار Web Push لعروض VIP للعملاء المسجلين قبل إطلاق الكوبون (بشكل آمن غير معطّل)
+    if (inserted && inserted.is_broadcast === true && inserted.is_active !== false) {
+      try {
+        await sendVipBroadcastCouponPush({
+          code: inserted.code,
+          discountPercentage: Number(inserted.discount_percent) || 0,
+          title: inserted.broadcast_title,
+          couponCreatedAt: inserted.created_at || new Date().toISOString(),
+        });
+      } catch (pushErr) {
+        console.warn("VIP broadcast coupon push failed:", pushErr);
+      }
     }
 
     return NextResponse.json({ success: true });

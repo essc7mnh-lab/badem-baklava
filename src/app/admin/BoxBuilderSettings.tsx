@@ -17,6 +17,7 @@ import {
   Box,
 } from "lucide-react";
 import { NumericInput } from "./NumericInput";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface BoxTier {
   id: string;
@@ -67,6 +68,7 @@ const defaultTiers: BoxTier[] = [
 ];
 
 export const BoxBuilderSettings: React.FC = () => {
+  const { showToast } = useAdminFeedback();
   const [tiers, setTiers] = useState<BoxTier[]>(defaultTiers);
   const [settings, setSettings] = useState<BoxSettings>({
     pricing_mode: "dynamic",
@@ -172,11 +174,11 @@ export const BoxBuilderSettings: React.FC = () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "تعذر الحفظ");
 
-      alert("تم حفظ إعدادات البوكسات والأقسام المعتمدة بنجاح! 📦");
+      showToast("تم حفظ إعدادات البوكسات والأقسام المعتمدة بنجاح! 📦", "success");
       await fetchSettings();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطأ غير متوقع";
-      alert("تعذر الحفظ: " + msg);
+      showToast("تعذر الحفظ: " + msg, "error");
     } finally {
       setSaving(false);
     }

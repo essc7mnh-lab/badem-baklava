@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { translateToGourmetEnglish, generateCleanSlug } from "@/lib/gourmetTranslator";
 import { NumericInput } from "./NumericInput";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface CategoryItem {
   id: string;
@@ -36,6 +37,7 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
   categories,
   fetchData,
 }) => {
+  const { showToast, confirmAction } = useAdminFeedback();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [newCat, setNewCat] = useState({
@@ -78,7 +80,7 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
     try {
       const file = files[0];
       if (file.size > 5 * 1024 * 1024) {
-        alert(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`);
+        showToast(`الملف ${file.name} كبير جداً، الحد الأقصى المسموح به هو 5 ميجابايت`, "error");
         return;
       }
 
@@ -93,7 +95,7 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
       setNewCat((prev) => ({ ...prev, image_url: data.url }));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ غير متوقع";
-      alert("خطأ أثناء رفع الصورة: " + message);
+      showToast("خطأ أثناء رفع الصورة: " + message, "error");
     } finally {
       setUploadingImage(false);
       e.target.value = "";
@@ -102,7 +104,10 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCat.name_ar || !newCat.image_url) return alert("يرجى إدخال اسم القسم وصورته");
+    if (!newCat.name_ar || !newCat.image_url) {
+      showToast("يرجى إدخال اسم القسم وصورته", "error");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -122,7 +127,7 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
-        alert("تم تحديث بيانات القسم بنجاح! ✏️");
+        showToast("تم تحديث بيانات القسم بنجاح! ✏️", "success");
       } else {
         const res = await fetch("/api/admin/categories", {
           method: "POST",
@@ -131,7 +136,7 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الإضافة");
-        alert("تمت إضافة القسم بنجاح! 🎉");
+        showToast("تمت إضافة القسم بنجاح! 🎉", "success");
       }
 
       resetForm();
@@ -139,14 +144,20 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
       await fetchData();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
-      alert("تعذر حفظ القسم: " + message);
+      showToast("تعذر حفظ القسم: " + message, "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDeleteCategory = async (id: string) => {
-    if (confirm("هل أنت متأكد من الحذف النهائي لهذا القسم؟")) {
+    const confirmed = await confirmAction({
+      title: "حذف القسم نهائياً",
+      message: "هل أنت متأكد من الحذف النهائي لهذا القسم؟",
+      confirmText: "حذف القسم",
+      variant: "danger",
+    });
+    if (confirmed) {
       try {
         const res = await fetch(`/api/admin/categories?id=${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -156,7 +167,7 @@ export const CategoriesManager: React.FC<CategoriesManagerProps> = ({
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-        alert("تعذر الحذف: " + message);
+        showToast("تعذر الحذف: " + message, "error");
       }
     }
   };

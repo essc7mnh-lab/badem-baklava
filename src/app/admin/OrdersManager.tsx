@@ -6,7 +6,6 @@ import {
   Printer,
   X,
   Download,
-  CheckCircle2,
   Loader2,
   Search,
   Filter,
@@ -17,7 +16,9 @@ import { calculateOrderFinancials, formatCurrency } from "@/lib/orderPricing";
 import { sanitizeExcelCell } from "@/lib/excelExport";
 import { AdminStats } from "./AdminStats";
 import { OrderCard } from "./OrderCard";
-import { NumericInput } from "./NumericInput";
+import { EditOrderModal } from "./EditOrderModal";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
+import type { ProductItem } from "./ProductsManager";
 
 const TRUSTED_MAPS_REGEX = /^https:\/\/(www\.)?google\.com\/maps\?q=-?\d+(\.\d+)?,-?\d+(\.\d+)?$/;
 
@@ -64,6 +65,7 @@ export interface AdminOrder {
 }
 
 interface OrdersManagerProps {
+  products?: ProductItem[];
   productsCount: number;
   couponsCount: number;
   refreshKey?: number;
@@ -74,12 +76,14 @@ interface OrdersManagerProps {
 const ORDERS_PAGE_SIZE = 20;
 
 export const OrdersManager: React.FC<OrdersManagerProps> = ({
+  products = [],
   productsCount,
   couponsCount,
   refreshKey = 0,
   onTotalCountChange,
   fetchData,
 }) => {
+  const { showToast, confirmAction } = useAdminFeedback();
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [page, setPage] = useState(1);
@@ -90,7 +94,6 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
 
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<AdminOrder | null>(null);
   const [editingOrder, setEditingOrder] = useState<AdminOrder | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
   const [copiedCourierId, setCopiedCourierId] = useState<string | null>(null);
 
   // حالات البحث والتصفية السريعة
@@ -180,13 +183,18 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "فشل التحديث";
       console.error("Failed to update status:", err);
-      alert("تعذر تحديث حالة الطلب: " + msg);
+      showToast("تعذر تحديث حالة الطلب: " + msg, "error");
     }
-  }, [loadOrdersPage]);
+  }, [loadOrdersPage, showToast]);
 
   // حذف الطلب نهائياً
   const handleDeleteOrder = useCallback(async (orderId: string) => {
-    const isConfirmed = window.confirm("هل أنت متأكد من حذف هذا الطلب نهائياً من قاعدة البيانات؟");
+    const isConfirmed = await confirmAction({
+      title: "حذف الطلب نهائياً",
+      message: "هل أنت متأكد من حذف هذا الطلب نهائياً من قاعدة البيانات؟",
+      confirmText: "حذف الطلب",
+      variant: "danger",
+    });
     if (!isConfirmed) return;
 
     try {
@@ -197,51 +205,12 @@ export const OrdersManager: React.FC<OrdersManagerProps> = ({
       if (!res.ok) throw new Error(data.error || "خطأ أثناء الحذف");
       await loadOrdersPage();
       await fetchData();
-      alert("تم حذف الطلب بنجاح ✅");
+      showToast("تم حذف الطلب بنجاح ✅", "success");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-      alert("حدث خطأ أثناء الحذف: " + msg);
+      showToast("حدث خطأ أثناء الحذف: " + msg, "error");
     }
-  }, [loadOrdersPage, fetchData]);
-
-  // حفظ التعديلات الشاملة للطلب
-  const handleSaveOrderChanges = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingOrder) return;
-    setIsProcessing(true);
-
-    try {
-      const financials = calculateOrderFinancials(editingOrder);
-
-      const res = await fetch("/api/admin/orders", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: editingOrder.id,
-          customer_name: editingOrder.customer_name?.trim() || "",
-          customer_phone: editingOrder.customer_phone?.trim() || "",
-          city: editingOrder.city?.trim() || "",
-          district: editingOrder.district?.trim() || "",
-          street: editingOrder.street?.trim() || "",
-          total_amount: Number(editingOrder.total_amount) || financials.finalTotal,
-          delivery_fee: financials.deliveryFee,
-          status: editingOrder.status || "pending",
-          notes: editingOrder.notes || "",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
-
-      await loadOrdersPage();
-      setEditingOrder(null);
-      alert("تم تحديث بيانات الطلب بنجاح ✅");
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "خطأ أثناء التحديث";
-      alert("حدث خطأ أثناء التحديث: " + msg);
-    } finally {
-      setIsProcessing(false);
-    }
-  };
+  }, [loadOrdersPage, fetchData, confirmAction, showToast]);
 
   // 📋 نسخ بيانات الإرسال للمندوب بنقرة واحدة
   const handleCopyCourierDetails = (ord: AdminOrder) => {
@@ -291,7 +260,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
   // تصدير ملف Excel مدقق محاسبياً
   const exportOrdersToExcel = () => {
     if (orders.length === 0) {
-      alert("لا توجد طلبات مسجلة لتصديرها حالياً.");
+      showToast("لا توجد طلبات مسجلة لتصديرها حالياً.", "info");
       return;
     }
 
@@ -439,6 +408,7 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
             { id: "received", label: "📦 استلام الطلب" },
             { id: "delivering", label: "🚚 مع المندوب" },
             { id: "completed", label: "✅ مكتمل" },
+            { id: "cancelled", label: "❌ ملغي" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -525,141 +495,19 @@ ${gpsLink ? `🗺️ *رابط اللوكيشن GPS:*\n${gpsLink}\n` : ""}💰 *
         )}
       </div>
 
-      {/* ✏️ نافذة تعديل بيانات الطلب */}
+      {/* ✏️ نافذة تعديل الطلب الاحترافية المكتملة */}
       {editingOrder && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-xl rounded-3xl p-6 sm:p-8 shadow-2xl border border-[#4A0E17]/20 space-y-5 text-[#2D2321] relative max-h-[90vh] overflow-y-auto overscroll-contain">
-            
-            <div className="flex items-center justify-between border-b border-stone-200 pb-4">
-              <div>
-                <h3 className="text-lg font-black text-[#4A0E17]">تعديل بيانات الطلب #{editingOrder.id}</h3>
-                <p className="text-xs text-stone-400 mt-0.5">قم بتحديث معلومات العميل أو العنوان أو إجمالي الحساب</p>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setEditingOrder(null)} 
-                className="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center hover:bg-stone-200 cursor-pointer transition active:scale-90"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveOrderChanges} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">اسم العميل:</label>
-                  <input
-                    type="text"
-                    value={editingOrder.customer_name || ""}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, customer_name: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17] font-bold"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">رقم الجوال:</label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={editingOrder.customer_phone || ""}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, customer_phone: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17] font-mono text-right"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">المدينة:</label>
-                  <input
-                    type="text"
-                    value={editingOrder.city || ""}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, city: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">الحي:</label>
-                  <input
-                    type="text"
-                    value={editingOrder.district || ""}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, district: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">الشارع وتفاصيل العنوان:</label>
-                <input
-                  type="text"
-                  value={editingOrder.street || ""}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, street: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17]"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">المبلغ الإجمالي (ر.س):</label>
-                  <NumericInput
-                    allowDecimal
-                    min={0}
-                    suffix="ر.س"
-                    value={editingOrder.total_amount ?? ""}
-                    onChange={(val) => setEditingOrder({ ...editingOrder, total_amount: val })}
-                    className="bg-stone-50"
-                    required
-                    ariaLabel="المبلغ الإجمالي"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">حالة الطلب:</label>
-                  <select
-                    value={!editingOrder.status || editingOrder.status === "baking" ? "pending" : editingOrder.status}
-                    onChange={(e) => setEditingOrder({ ...editingOrder, status: e.target.value })}
-                    className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17] font-bold cursor-pointer"
-                  >
-                    <option value="pending">📦 استلام الطلب</option>
-                    <option value="delivering">🚚 مع المندوب</option>
-                    <option value="completed">✅ مكتمل ومسلم</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">الملاحظات ورابط الموقع:</label>
-                <textarea
-                  rows={2}
-                  value={editingOrder.notes || ""}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, notes: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-xs bg-stone-50 border border-stone-200 rounded-xl focus:outline-hidden focus:border-[#4A0E17]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-stone-200">
-                <button
-                  type="button"
-                  onClick={() => setEditingOrder(null)}
-                  className="px-5 py-2.5 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50 text-xs font-bold transition cursor-pointer active:scale-95"
-                >
-                  إلغاء
-                </button>
-                <button
-                  type="submit"
-                  disabled={isProcessing}
-                  className="px-6 py-2.5 rounded-xl bg-[#4A0E17] hover:bg-[#36070E] active:scale-95 text-white text-xs font-black shadow-md transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {isProcessing ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                  <span>{isProcessing ? "جاري الحفظ..." : "حفظ التعديلات"}</span>
-                </button>
-              </div>
-            </form>
-
-          </div>
-        </div>
+        <EditOrderModal
+          order={editingOrder}
+          products={products}
+          onClose={() => setEditingOrder(null)}
+          onSaved={async () => {
+            setEditingOrder(null);
+            await loadOrdersPage();
+            await fetchData();
+            showToast("تم تحديث بيانات الطلب بنجاح ✅", "success");
+          }}
+        />
       )}
 
       {/* 🖨️ نافذة طباعة الفاتورة الفاخرة */}

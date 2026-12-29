@@ -21,6 +21,11 @@ import { useCart } from "@/context/CartContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { royalSound } from "@/lib/sound";
 import { getUsedCoupons, COUPONS_UPDATED_EVENT } from "@/lib/usedCoupons";
+import {
+  isPushSupported,
+  hasActivePushSubscription,
+  subscribeToWebPush,
+} from "@/lib/pushClient";
 
 interface BroadcastCoupon {
   id: string;
@@ -84,6 +89,9 @@ export const NotificationModal: React.FC = () => {
   const [isVipEligible, setIsVipEligible] = useState(false);
   const [vipCustomerName, setVipCustomerName] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [canShowPushBanner, setCanShowPushBanner] = useState(false);
+  const [isSubscribingPush, setIsSubscribingPush] = useState(false);
+  const [pushSubscribedSuccess, setPushSubscribedSuccess] = useState(false);
 
   const isOpenRef = useRef(isNotificationsOpen);
   const lastFetchAtRef = useRef(0);
@@ -209,6 +217,26 @@ export const NotificationModal: React.FC = () => {
     return () => clearTimeout(openTimer);
   }, [isNotificationsOpen, fetchBroadcastCoupons, setVipAlertsCount]);
 
+  // التحقق من أهلية عرض شريط تفعيل إشعارات الجوال الفورية للعميل المؤهل (VIP)
+  useEffect(() => {
+    if (!isNotificationsOpen || !isVipEligible) return;
+    let active = true;
+
+    const checkPushEligibility = async () => {
+      if (!isPushSupported()) return;
+      if (Notification.permission === "denied") return;
+      const alreadySubscribed = await hasActivePushSubscription();
+      if (active) {
+        setCanShowPushBanner(!alreadySubscribed);
+      }
+    };
+
+    void checkPushEligibility();
+    return () => {
+      active = false;
+    };
+  }, [isNotificationsOpen, isVipEligible]);
+
   // إغلاق النافذة بزر Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -221,6 +249,22 @@ export const NotificationModal: React.FC = () => {
   }, [isNotificationsOpen, setIsNotificationsOpen]);
 
   if (!isNotificationsOpen) return null;
+
+  const handleEnableCustomerPush = async () => {
+    setIsSubscribingPush(true);
+    try {
+      const res = await subscribeToWebPush("customer", true);
+      if (res.ok) {
+        setCanShowPushBanner(false);
+        setPushSubscribedSuccess(true);
+        royalSound?.playSuccessChime();
+      } else if (res.reason === "permission_denied") {
+        setCanShowPushBanner(false);
+      }
+    } finally {
+      setIsSubscribingPush(false);
+    }
+  };
 
   // نسخ وتطبيق الكوبون في السلة فوراً
   const handleApplyCouponDirectly = async (code: string) => {
@@ -352,6 +396,41 @@ export const NotificationModal: React.FC = () => {
 
         {/* قائمة بطاقات التنبيهات */}
         <div className="p-4 space-y-3 overflow-y-auto no-scrollbar flex-1 overscroll-contain">
+
+          {/* 🔔 شريط تفعيل إشعارات الجوال الفورية للعميل المؤهل (VIP) */}
+          {isVipEligible && canShowPushBanner && (
+            <button
+              type="button"
+              onClick={() => void handleEnableCustomerPush()}
+              disabled={isSubscribingPush}
+              className="w-full bg-gradient-to-l from-[#32060B] via-[#4A0E17] to-[#5E1420] hover:brightness-110 text-white px-4 py-3 rounded-2xl border border-[#C59B27]/50 shadow-md flex items-center justify-between gap-2.5 text-right cursor-pointer active:scale-[0.99] transition disabled:opacity-60"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-white/10 border border-[#E5C058]/40 flex items-center justify-center text-[#E5C058] shrink-0">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <span className="text-[11.5px] font-black leading-snug text-[#FAF5ED]">
+                  {isAr
+                    ? "🔔 تفعيل إشعارات الجوال الفورية لحالة طلبك وعروض VIP"
+                    : "🔔 Enable instant mobile notifications for order updates & VIP offers"}
+                </span>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-[#E5C058] text-[#32060B] text-[10px] font-black shrink-0">
+                {isSubscribingPush ? (isAr ? "جاري..." : "...") : isAr ? "تفعيل" : "Enable"}
+              </span>
+            </button>
+          )}
+
+          {pushSubscribedSuccess && (
+            <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2.5 rounded-2xl text-[11px] font-bold flex items-center gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                {isAr
+                  ? "تم تفعيل إشعارات الجوال الفورية بنجاح! ستصلك تحديثات طلبك وعروض VIP أولاً بأول."
+                  : "Instant mobile notifications enabled! You will receive live order updates and VIP offers."}
+              </span>
+            </div>
+          )}
           
           {/* 🌟 1. قسائم الإهداء الملكية (لعملاء بادَم المسجلين قبل إطلاق العرض فقط عبر الكوكي الموقّع) */}
           {isVipEligible && broadcastCoupons.length > 0 ? (

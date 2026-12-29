@@ -1,6 +1,81 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminSession } from "@/lib/adminAuth";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { sendCustomerOrderStatusPush } from "@/lib/webPush";
+
+const ALLOWED_ORDER_STATUSES = new Set([
+  "pending",
+  "delivering",
+  "completed",
+  "cancelled",
+]);
+
+interface RawOrderItemInput {
+  id?: string | number;
+  title?: unknown;
+  price?: unknown;
+  quantity?: unknown;
+  portion?: unknown;
+  portionNote?: unknown;
+  image?: unknown;
+  is_custom_box?: unknown;
+}
+
+function sanitizeOrderItems(rawItems: unknown): {
+  items?: Array<Record<string, unknown>>;
+  error?: string;
+} {
+  if (!Array.isArray(rawItems)) {
+    return { error: "قائمة الأصناف يجب أن تكون مصفوفة صالحة." };
+  }
+
+  const sanitized: Array<Record<string, unknown>> = [];
+  for (const raw of rawItems as RawOrderItemInput[]) {
+    if (!raw || typeof raw !== "object") {
+      return { error: "أحد عناصر الأصناف غير صالح." };
+    }
+
+    const title = typeof raw.title === "string" ? raw.title.trim() : "";
+    const price = Number(raw.price);
+    const quantity = Number(raw.quantity);
+
+    if (!title) {
+      return { error: "اسم الصنف مطلوب لكل عنصر في الطلب." };
+    }
+    if (!Number.isFinite(price) || price < 0) {
+      return { error: `سعر الصنف (${title}) يجب أن يكون رقماً صالحاً أكبر من أو يساوي 0.` };
+    }
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return { error: `كمية الصنف (${title}) يجب أن تكون رقماً صحيحاً أكبر من أو يساوي 1.` };
+    }
+
+    const item: Record<string, unknown> = {
+      title: title.slice(0, 200),
+      price: Number(price.toFixed(2)),
+      quantity,
+    };
+
+    if (raw.id !== undefined && raw.id !== null && String(raw.id).trim()) {
+      item.id = String(raw.id).trim();
+    }
+    if (typeof raw.portion === "string" && raw.portion.trim()) {
+      item.portion = raw.portion.trim().slice(0, 120);
+    }
+    if (typeof raw.portionNote === "string" && raw.portionNote.trim()) {
+      item.portionNote = raw.portionNote.trim().slice(0, 200);
+    }
+    if (typeof raw.image === "string" && raw.image.trim()) {
+      item.image = raw.image.trim().slice(0, 500);
+    }
+    if (typeof raw.is_custom_box === "boolean") {
+      item.is_custom_box = raw.is_custom_box;
+    }
+
+    sanitized.push(item);
+  }
+
+  return { items: sanitized };
+}
 
 function sanitizeSearchFilter(raw: string): string {
   // إزالة الفواصل والأقواس التي قد تكسر تعبير PostgREST .or()
@@ -101,8 +176,11 @@ export async function PATCH(req: NextRequest) {
       city?: string;
       district?: string;
       street?: string;
-      total_amount?: number;
+      items?: unknown;
+      subtotal?: number;
+      discount_amount?: number;
       delivery_fee?: number;
+      total_amount?: number;
       notes?: string;
     };
 
@@ -111,23 +189,106 @@ export async function PATCH(req: NextRequest) {
     }
 
     const updatePayload: Record<string, unknown> = {};
-    if (body.status !== undefined) updatePayload.status = body.status;
-    if (body.customer_name !== undefined) updatePayload.customer_name = body.customer_name;
-    if (body.customer_phone !== undefined) updatePayload.customer_phone = body.customer_phone;
-    if (body.city !== undefined) updatePayload.city = body.city;
-    if (body.district !== undefined) updatePayload.district = body.district;
-    if (body.street !== undefined) updatePayload.street = body.street;
-    if (body.total_amount !== undefined) updatePayload.total_amount = Number(body.total_amount);
-    if (body.delivery_fee !== undefined) updatePayload.delivery_fee = Number(body.delivery_fee);
-    if (body.notes !== undefined) updatePayload.notes = body.notes;
+
+    if (body.status !== undefined) {
+      const cleanStatus = String(body.status).trim().toLowerCase();
+      if (!ALLOWED_ORDER_STATUSES.has(cleanStatus)) {
+        return NextResponse.json({ error: "حالة الطلب غير صالحة." }, { status: 400 });
+      }
+      updatePayload.status = cleanStatus;
+    }
+
+    if (body.items !== undefined) {
+      const { items: sanitizedItems, error: itemsError } = sanitizeOrderItems(body.items);
+      if (itemsError || !sanitizedItems) {
+        return NextResponse.json({ error: itemsError || "أصناف الطلب غير صالحة." }, { status: 400 });
+      }
+      updatePayload.items = sanitizedItems;
+    }
+
+    if (body.customer_name !== undefined) updatePayload.customer_name = String(body.customer_name).trim();
+    if (body.customer_phone !== undefined) updatePayload.customer_phone = String(body.customer_phone).trim();
+    if (body.city !== undefined) updatePayload.city = String(body.city).trim();
+    if (body.district !== undefined) updatePayload.district = String(body.district).trim();
+    if (body.street !== undefined) updatePayload.street = String(body.street).trim();
+    if (body.notes !== undefined) updatePayload.notes = String(body.notes);
+
+    if (body.subtotal !== undefined) {
+      const val = Number(body.subtotal);
+      if (!Number.isFinite(val) || val < 0) {
+        return NextResponse.json({ error: "قيمة مجموع الأصناف غير صالحة." }, { status: 400 });
+      }
+      updatePayload.subtotal = Number(val.toFixed(2));
+    }
+
+    if (body.discount_amount !== undefined) {
+      const val = Number(body.discount_amount);
+      if (!Number.isFinite(val) || val < 0) {
+        return NextResponse.json({ error: "قيمة الخصم غير صالحة." }, { status: 400 });
+      }
+      updatePayload.discount_amount = Number(val.toFixed(2));
+    }
+
+    if (body.delivery_fee !== undefined) {
+      const val = Number(body.delivery_fee);
+      if (!Number.isFinite(val) || val < 0) {
+        return NextResponse.json({ error: "قيمة رسوم التوصيل غير صالحة." }, { status: 400 });
+      }
+      updatePayload.delivery_fee = Number(val.toFixed(2));
+    }
+
+    if (body.total_amount !== undefined) {
+      const val = Number(body.total_amount);
+      if (!Number.isFinite(val) || val < 0) {
+        return NextResponse.json({ error: "المبلغ الإجمالي يجب أن يكون أكبر من أو يساوي 0." }, { status: 400 });
+      }
+      updatePayload.total_amount = Number(val.toFixed(2));
+    }
+
+    if (Object.keys(updatePayload).length === 0) {
+      return NextResponse.json({ error: "لا توجد بيانات صالحة للتحديث." }, { status: 400 });
+    }
 
     const supabase = getSupabaseAdmin();
+    const orderId = body.id.trim();
+    const nextStatus = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+    const shouldCheckStatusPush = nextStatus === "delivering" || nextStatus === "completed";
+
+    let previousStatus = "";
+    let existingPhone = "";
+    if (shouldCheckStatusPush) {
+      const { data: existingOrder } = await supabase
+        .from("orders")
+        .select("status, customer_phone")
+        .eq("id", orderId)
+        .maybeSingle();
+      previousStatus = String(existingOrder?.status || "").trim().toLowerCase();
+      existingPhone = String(existingOrder?.customer_phone || "").trim();
+    }
+
     const { error } = await supabase
       .from("orders")
       .update(updatePayload)
-      .eq("id", body.id.trim());
+      .eq("id", orderId);
 
     if (error) throw error;
+
+    // 🔔 إرسال إشعار Web Push للعميل فقط عند الانتقال إلى delivering أو completed (ممنوع لـ baking)
+    if (shouldCheckStatusPush && previousStatus !== nextStatus) {
+      try {
+        const targetPhone = (body.customer_phone?.trim() || existingPhone).trim();
+        if (targetPhone) {
+          await sendCustomerOrderStatusPush({
+            phone: targetPhone,
+            orderNumber: orderId,
+            status: nextStatus,
+          });
+        }
+      } catch (pushErr) {
+        console.warn("Customer order-status push failed:", pushErr);
+      }
+    }
+
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("Admin orders PATCH error:", err);

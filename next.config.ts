@@ -7,6 +7,7 @@ const contentSecurityPolicy = [
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https://zpvcjdnucykexfnxkxeb.supabase.co https://images.unsplash.com",
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.bigdatacloud.net",
+  "worker-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, Edit3, Coins, Medal, Loader2, Check, Star } from "lucide-react";
 import { translateToGourmetEnglish } from "@/lib/gourmetTranslator";
 import { NumericInput } from "./NumericInput";
+import { useAdminFeedback } from "./AdminFeedbackProvider";
 
 export interface LoyaltyRewardItem {
   id: string;
@@ -26,6 +27,7 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
   setPointsPerSar,
   fetchData,
 }) => {
+  const { showToast, confirmAction } = useAdminFeedback();
   const [editingRewardId, setEditingRewardId] = useState<string | null>(null);
   const [newLoyaltyReward, setNewLoyaltyReward] = useState({
     title_ar: "",
@@ -45,10 +47,10 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-      alert("تم تحديث معدل احتساب النقاط بنجاح! 🪙");
+      showToast("تم تحديث معدل احتساب النقاط بنجاح! 🪙", "success");
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
-      alert("تعذر حفظ الإعدادات: " + message);
+      showToast("تعذر حفظ الإعدادات: " + message, "error");
     } finally {
       setIsSubmitting(false);
     }
@@ -57,7 +59,8 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
   const handleSaveLoyaltyReward = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLoyaltyReward.title_ar || !newLoyaltyReward.discount_percent || !newLoyaltyReward.points_required) {
-      return alert("يرجى إكمال بيانات المكافأة");
+      showToast("يرجى إكمال بيانات المكافأة", "error");
+      return;
     }
 
     setIsSubmitting(true);
@@ -77,7 +80,7 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء التحديث");
-        alert("تم تحديث المكافأة بنجاح! ✏️");
+        showToast("تم تحديث المكافأة بنجاح! ✏️", "success");
       } else {
         const res = await fetch("/api/admin/loyalty", {
           method: "POST",
@@ -86,7 +89,7 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "خطأ أثناء الحفظ");
-        alert("تمت إضافة المكافأة بنجاح!");
+        showToast("تمت إضافة المكافأة بنجاح!", "success");
       }
 
       setEditingRewardId(null);
@@ -94,14 +97,20 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
       await fetchData();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "خطأ أثناء الحفظ";
-      alert("تعذر حفظ المكافأة: " + message);
+      showToast("تعذر حفظ المكافأة: " + message, "error");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDeleteReward = async (id: string) => {
-    if (confirm("هل أنت متأكد من حذف هذه المكافأة نهائياً؟")) {
+    const confirmed = await confirmAction({
+      title: "حذف المكافأة نهائياً",
+      message: "هل أنت متأكد من حذف هذه المكافأة نهائياً؟",
+      confirmText: "حذف المكافأة",
+      variant: "danger",
+    });
+    if (confirmed) {
       try {
         const res = await fetch(`/api/admin/loyalty?id=${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -111,7 +120,7 @@ export const LoyaltyManager: React.FC<LoyaltyManagerProps> = ({
         await fetchData();
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : "خطأ أثناء الحذف";
-        alert("تعذر الحذف: " + message);
+        showToast("تعذر الحذف: " + message, "error");
       }
     }
   };
